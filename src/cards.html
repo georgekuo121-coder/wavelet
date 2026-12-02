@@ -1,0 +1,215 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Wavelet Card</title>
+<style>
+  html,body{margin:0;height:100%;background:transparent;overflow:hidden;color:#fff;font-family:'Segoe UI','Microsoft JhengHei',sans-serif;user-select:none}
+  #card{position:fixed;inset:6px;border-radius:18px;padding:14px 16px;box-sizing:border-box;display:flex;flex-direction:column}
+  #card.glass{background:rgba(16,16,26,.45);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.12);box-shadow:0 10px 40px rgba(0,0,0,.35)}
+  #card:not(.glass){text-shadow:0 1px 8px rgba(0,0,0,.7)}
+  .h{font-size:11px;letter-spacing:.12em;text-transform:uppercase;opacity:.6;margin-bottom:8px}
+  .big{font-size:30px;font-weight:600}
+  .mut{opacity:.6;font-size:12px}
+  .row{display:flex;gap:12px;align-items:center;min-width:0}
+  .ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar{height:4px;border-radius:2px;background:rgba(255,255,255,.15);overflow:hidden;margin-top:8px}
+  .bar i{display:block;height:100%;background:var(--g)}
+  .ctl{display:flex;gap:6px;margin-top:6px}
+  .ctl button{background:rgba(255,255,255,.1);border:0;color:#fff;border-radius:50%;width:28px;height:28px;cursor:pointer}
+  .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center;font-size:12px}
+  .cal span{padding:4px 0;border-radius:6px}
+  .cal .wd{opacity:.5;font-size:10px}
+  .cal .td{background:var(--g);font-weight:700}
+  .cal .o{opacity:.25}
+  .days{display:flex;gap:4px;align-items:flex-end;height:60px;margin-top:8px}
+  .days div{flex:1;background:var(--g);border-radius:3px 3px 0 0;min-height:2px}
+  .sys{display:grid;grid-template-columns:1fr 1fr;gap:10px;flex:1}
+  canvas{width:100%;height:100%;display:block}
+  ol{margin:6px 0 0;padding-left:18px;font-size:12px;line-height:1.6}
+</style></head>
+<body>
+<div id="card"></div>
+<script src="common.js"></script>
+<script src="viz.js"></script>
+<script>
+const type = Wv.Q.get('type'), card = document.getElementById('card'), E = Wv.esc;
+const WMO = { 0: ['☀️', '晴'], 1: ['🌤️', '大致晴'], 2: ['⛅', '多雲'], 3: ['☁️', '陰'], 45: ['🌫️', '霧'], 48: ['🌫️', '霧'], 51: ['🌦️', '毛毛雨'], 53: ['🌦️', '毛毛雨'], 55: ['🌦️', '毛毛雨'], 61: ['🌧️', '小雨'], 63: ['🌧️', '雨'], 65: ['🌧️', '大雨'], 71: ['🌨️', '小雪'], 73: ['🌨️', '雪'], 75: ['❄️', '大雪'], 80: ['🌦️', '陣雨'], 81: ['🌧️', '陣雨'], 82: ['⛈️', '強陣雨'], 95: ['⛈️', '雷雨'], 96: ['⛈️', '雷雨'], 99: ['⛈️', '雷雨'] };
+const wmo = (c) => WMO[c] || ['🌡️', ''];
+const fmtH = (s) => (s >= 3600 ? (s / 3600).toFixed(1) + ' 小時' : Math.round(s / 60) + ' 分鐘');
+const fmtB = (b) => (b > 1e6 ? (b / 1e6).toFixed(1) + ' MB/s' : (b / 1e3).toFixed(0) + ' KB/s');
+const cfg = () => Wv.st.s.pro.cards[type];
+const sysHist = { cpu: [], mem: [], gpu: [], net: [] };
+let nowUI = null, nowMode = null;
+
+/* ---------- Vinyl look: a picture disc half off the left edge, the track list fanned along its rim ---------- */
+const vinyl = (() => {
+  const KEY = 'wv-history2', MAX = 6; // v2: the first version could pair a song with the previous song's cover
+  try { localStorage.removeItem('wv-history'); } catch {}
+  let hist = []; try { hist = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { hist = []; }
+  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(hist)); } catch {} };
+  let cv = null, list = null, ui = null, rot = 0, glowK = 0, curKey = '';
+  const thumb = (img) => { try { const c = document.createElement('canvas'); c.width = c.height = 64; c.getContext('2d').drawImage(img, 0, 0, 64, 64); return c.toDataURL('image/jpeg', 0.8); } catch { return ''; } };
+  // keep a short "recently played" list: SMTC doesn't expose the player's queue
+  function track() {
+    const m = Wv.st.media || {}; if (!m.title) return;
+    const key = m.title + '|' + m.artist;
+    if (key !== curKey) { curKey = key; hist = [{ key, title: m.title, artist: m.artist || '', cover: '', src: '' }, ...hist.filter((h) => h.key !== key)].slice(0, MAX); persist(); }
+    // only take the thumbnail once the image on screen is this track's artwork (it loads asynchronously,
+    // and the player may send corrected artwork a few seconds after the title)
+    const img = Wv.st.cover, h0 = hist[0];
+    if (img && h0 && h0.key === key && m.cover && img.src === m.cover && h0.src !== m.cover.length + ':' + m.cover.slice(-24)) {
+      h0.cover = thumb(img); h0.src = m.cover.length + ':' + m.cover.slice(-24); persist(); list._sig = '';
+    }
+  }
+  function build() {
+    card.className = ''; card.style.inset = '0'; card.style.padding = '0';
+    card.innerHTML = `<canvas id="vd" style="position:absolute;inset:0"></canvas><div id="vl" style="position:absolute;inset:0"></div>`;
+    cv = card.querySelector('#vd'); list = card.querySelector('#vl'); ui = null;
+  }
+  const geo = () => { const w = card.clientWidth, h = card.clientHeight, R = Math.min(h * 0.41, w * 0.38); return { w, h, R, cx: R * 0.12, cy: h * 0.5 }; };
+  function render() {
+    track();
+    const m = Wv.st.media || {}, { R, cx, cy } = geo(), sp = Wv.st.spotify || {};
+    const upNext = sp.connected && (sp.queue || []).length;
+    let items = [];
+    if (m.title) {
+      const cur = { ...(hist[0] || { title: m.title, artist: m.artist }) };
+      if (!cur.cover && sp.current && sp.current.title === m.title) cur.cover = sp.current.image;
+      items = upNext ? [cur, ...sp.queue.slice(0, 3).map((q) => ({ key: q.title + '|' + q.artist, title: q.title, artist: q.artist, cover: q.image }))] : hist.slice(0, 4);
+    }
+    const label = upNext ? 'UP NEXT' : 'RECENTLY PLAYED';
+    const sig = JSON.stringify([items.map((x) => x.key + (x.cover || '').slice(-16)), label, R, cx, cy]);
+    if (list._sig === sig) { if (ui) ui.update(); return; }
+    list._sig = sig;
+    const rr = R + 26;
+    list.innerHTML = (m.title ? '' : `<div class="mut" style="position:absolute;left:${cx + rr}px;top:${cy - 10}px">目前沒有播放中的音樂</div>`) + items.map((it, i) => {
+      const a = (-0.42 + i * 0.3), x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr, now = i === 0;
+      const sz = now ? 46 : 30;
+      return `<div style="position:absolute;left:${x}px;top:${y}px;transform:translateY(-50%) rotate(${a * 0.55}rad);transform-origin:left center;display:flex;align-items:center;gap:10px;opacity:${now ? 1 : 0.78 - i * 0.14};max-width:${Math.max(120, card.clientWidth - x - 10)}px">
+        ${it.cover ? `<img src="${it.cover}" style="width:${sz}px;height:${sz}px;border-radius:6px;object-fit:cover;flex:none;box-shadow:0 2px 10px rgba(0,0,0,.5)">` : `<div style="width:${sz}px;height:${sz}px;border-radius:6px;background:rgba(255,255,255,.12);flex:none"></div>`}
+        <div style="min-width:0">${now ? '<div style="font-size:9px;letter-spacing:.16em;opacity:.65;font-weight:700">NOW PLAYING</div>' : i === 1 ? `<div style="font-size:8px;letter-spacing:.16em;opacity:.55;font-weight:700">${label}</div>` : ''}
+          <div class="ell" style="font-weight:800;font-size:${now ? 21 : 14}px;line-height:1.1;text-shadow:0 2px 10px rgba(0,0,0,.6)">${E(it.title)}</div>
+          <div class="ell" style="font-size:${now ? 12 : 10.5}px;opacity:.7">${E(it.artist)}</div></div>
+        ${now ? '<div id="vb" style="position:absolute;left:0;top:-30px"></div>' : ''}</div>`;
+    }).join('');
+    const vb = list.querySelector('#vb'); ui = vb ? Wv.transport(vb) : null; if (ui) ui.update();
+  }
+  function draw(dt) {
+    if (!cv) return;
+    const { g, w, h } = Wv.fit(cv), { R, cx, cy } = geo(), A = Wv.A, c = cfg();
+    g.clearRect(0, 0, w, h);
+    if (c.spin !== false && Wv.st.media.status === 'Playing') rot += dt * 0.55;
+    glowK = Math.max(glowK * Math.pow(0.05, dt), A.bass);
+    // soft light behind the disc
+    // fade out before the window edge so the light never shows a hard rectangle
+    const halo = g.createRadialGradient(cx, cy, R * 0.85, cx, cy, Math.min(R * 1.45, cy - 1, h - cy - 1, w - cx - 1));
+    halo.addColorStop(0, `rgba(255,255,255,${0.18 + glowK * 0.25})`); halo.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = halo; g.fillRect(0, 0, w, h);
+    g.save(); g.translate(cx, cy); g.rotate(rot);
+    g.beginPath(); g.arc(0, 0, R, 0, Math.PI * 2); g.clip();
+    g.fillStyle = '#111'; g.fillRect(-R, -R, R * 2, R * 2);
+    if (Wv.st.cover) { g.globalAlpha = 0.92; g.drawImage(Wv.st.cover, -R, -R, R * 2, R * 2); g.globalAlpha = 1; }
+    // grooves
+    for (let r = R * 0.3; r < R; r += 2.2) { g.strokeStyle = `rgba(0,0,0,${0.12 + 0.06 * Math.sin(r * 0.7)})`; g.lineWidth = 0.8; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke(); }
+    // sheen
+    const sh = g.createConicGradient(-rot, 0, 0); sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(0.12, 'rgba(255,255,255,.16)'); sh.addColorStop(0.25, 'rgba(255,255,255,0)'); sh.addColorStop(0.62, 'rgba(255,255,255,.1)'); sh.addColorStop(0.75, 'rgba(255,255,255,0)');
+    g.fillStyle = sh; g.fillRect(-R, -R, R * 2, R * 2);
+    g.restore();
+    g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1.2; g.beginPath(); g.arc(cx, cy, R - 0.6, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#0b0b0f'; g.beginPath(); g.arc(cx, cy, R * 0.06, 0, Math.PI * 2); g.fill();
+  }
+  return { build, render, draw, active: () => nowMode === 'Vinyl' };
+})();
+
+function style() {
+  const P = Wv.palette();
+  card.className = cfg().glass ? 'glass' : '';
+  card.style.opacity = cfg().opacity ?? 1;
+  card.style.setProperty('--g', `linear-gradient(90deg, ${P[0]}, ${P[2]})`);
+}
+function render() {
+  if (!Wv.st.s) return; style();
+  const s = Wv.st;
+  if (type === 'now' && cfg().look === 'Vinyl') { if (nowMode !== 'Vinyl') { nowMode = 'Vinyl'; nowUI = null; vinyl.build(); } vinyl.render(); return; }
+  if (type === 'now') {
+    if (nowMode !== 'Card') { nowMode = 'Card'; nowUI = null; card.style.inset = ''; card.style.padding = ''; }
+    const m = s.media || {};
+    if (!nowUI) {
+      card.innerHTML = `<div class="row" id="nw"><img id="nc" style="width:76px;height:76px;border-radius:10px;object-fit:cover;flex:none">
+        <div style="min-width:0;flex:1"><div class="ell" id="nt" style="font-weight:600;font-size:16px"></div><div class="ell mut" id="na"></div>
+        <div id="ns" style="margin-top:4px"></div><div id="nb" style="margin-top:4px"></div></div></div><div id="nn" class="mut">目前沒有播放中的音樂</div>`;
+      nowUI = { seek: Wv.seekBar(card.querySelector('#ns')), tp: Wv.transport(card.querySelector('#nb')) };
+    }
+    card.querySelector('#nw').style.display = m.title ? 'flex' : 'none';
+    card.querySelector('#nn').style.display = m.title ? 'none' : 'block';
+    card.querySelector('#nt').textContent = m.title || ''; card.querySelector('#na').textContent = m.artist || '';
+    const img = card.querySelector('#nc'); img.src = s.cover ? s.cover.src : ''; img.style.visibility = s.cover ? 'visible' : 'hidden';
+    card.style.setProperty('--seek', `linear-gradient(90deg, ${Wv.palette()[0]}, ${Wv.palette()[2]})`);
+    nowUI.seek.update(); nowUI.tp.update();
+  } else if (type === 'stats') {
+    const d = s.stats || { today: 0, total: 0, top: [], days: [] }, mx = Math.max(60, ...d.days.map((x) => x.secs));
+    card.innerHTML = `<div class="h">聆聽統計</div><div class="row"><div><div class="big">${fmtH(d.today)}</div><div class="mut">今天</div></div><div style="margin-left:auto;text-align:right"><div style="font-size:18px;font-weight:600">${fmtH(d.total)}</div><div class="mut">累計 · ${d.tracks || 0} 首</div></div></div>
+      <div class="days">${d.days.map((x) => `<div title="${x.d}" style="height:${(x.secs / mx) * 100}%"></div>`).join('')}</div>
+      <ol>${d.top.slice(0, 3).map((t) => `<li class="ell">${E(t.title)} <span class="mut">— ${E(t.artist)}</span></li>`).join('')}</ol>`;
+  } else if (type === 'calendar') {
+    const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), first = new Date(y, mo, 1).getDay(), days = new Date(y, mo + 1, 0).getDate(), prev = new Date(y, mo, 0).getDate();
+    let cells = '日一二三四五六'.split('').map((d) => `<span class="wd">${d}</span>`).join('');
+    for (let i = 0; i < first; i++) cells += `<span class="o">${prev - first + 1 + i}</span>`;
+    for (let d = 1; d <= days; d++) cells += `<span class="${d === now.getDate() ? 'td' : ''}">${d}</span>`;
+    card.innerHTML = `<div class="h">${y} 年 ${mo + 1} 月</div><div class="cal">${cells}</div>`;
+  } else if (type === 'weather') {
+    const w = s.weather;
+    if (!w) card.innerHTML = `<div class="h">天氣</div><div class="mut">讀取中…</div>`;
+    else if (w.error) card.innerHTML = `<div class="h">天氣</div><div class="mut">${E(w.error)}</div>`;
+    else {
+      const [ic, tx] = wmo(w.current.weather_code), dd = w.daily;
+      card.innerHTML = `<div class="h">${E(w.city)}</div><div class="row"><div style="font-size:42px">${ic}</div><div><div class="big">${Math.round(w.current.temperature_2m)}°</div><div class="mut">${tx} · 濕度 ${w.current.relative_humidity_2m}% · 風 ${Math.round(w.current.wind_speed_10m)} km/h</div></div></div>
+        <div class="row" style="margin-top:10px;justify-content:space-between">${dd.time.slice(1, 4).map((t, i) => `<div style="text-align:center"><div class="mut">${'日一二三四五六'[new Date(t).getDay()]}</div><div>${wmo(dd.weather_code[i + 1])[0]}</div><div style="font-size:12px">${Math.round(dd.temperature_2m_max[i + 1])}° / ${Math.round(dd.temperature_2m_min[i + 1])}°</div></div>`).join('')}</div>`;
+    }
+  } else if (type === 'sysmon') {
+    if (!card.querySelector('canvas')) card.innerHTML = `<div class="h">系統監控</div><canvas></canvas>`;
+    drawSys();
+  }
+}
+function drawSys() {
+  const cv = card.querySelector('canvas'); if (!cv) return;
+  const { g, w, h } = Wv.fit(cv), d = Wv.st.sys, P = Wv.palette(), look = cfg().look;
+  g.clearRect(0, 0, w, h);
+  if (!d) { g.fillStyle = 'rgba(255,255,255,.5)'; g.font = '12px Segoe UI'; g.fillText('讀取中…', 0, 16); return; }
+  const net = Math.min(100, ((d.rx + d.tx) / 12.5e6) * 100); // % of 100 Mbit
+  const items = [['CPU', d.cpu, d.cpu.toFixed(0) + '%'], ['GPU', d.gpu ?? 0, d.gpu == null ? 'n/a' : d.gpu.toFixed(0) + '%'], ['記憶體', d.mem, (d.memUsed / 1073741824).toFixed(1) + ' GB'], ['網路', net, '↓' + fmtB(d.rx)]];
+  g.font = '12px Segoe UI'; g.textBaseline = 'middle';
+  if (look === 'Rings') {
+    const cw = w / 4, r = Math.min(cw, h) * 0.32;
+    items.forEach(([n, v, l], i) => {
+      const cx = cw * i + cw / 2, cy = h * 0.42;
+      g.lineWidth = 7; g.lineCap = 'round'; g.strokeStyle = 'rgba(255,255,255,.1)'; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke();
+      g.strokeStyle = P[i % 3]; g.beginPath(); g.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * v) / 100); g.stroke();
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(n, cx, cy); g.fillStyle = 'rgba(255,255,255,.6)'; g.fillText(l, cx, cy + r + 16);
+    });
+  } else if (look === 'Graphs') {
+    const rh = h / 4;
+    items.forEach(([n, v, l], i) => {
+      const hist = sysHist[['cpu', 'gpu', 'mem', 'net'][i]], y0 = rh * i;
+      g.fillStyle = 'rgba(255,255,255,.7)'; g.textAlign = 'left'; g.fillText(n, 0, y0 + rh / 2); g.textAlign = 'right'; g.fillText(l, w, y0 + rh / 2);
+      g.beginPath(); hist.forEach((x, k) => { const px = 60 + (k / 59) * (w - 140), py = y0 + rh - 4 - (x / 100) * (rh - 8); k ? g.lineTo(px, py) : g.moveTo(px, py); });
+      g.strokeStyle = P[i % 3]; g.lineWidth = 1.5; g.stroke();
+    });
+  } else {
+    const rh = h / 4;
+    items.forEach(([n, v, l], i) => {
+      const y = rh * i + rh / 2;
+      g.fillStyle = 'rgba(255,255,255,.75)'; g.textAlign = 'left'; g.fillText(n, 0, y); g.textAlign = 'right'; g.fillText(l, w, y);
+      g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(56, y - 4, w - 140, 8);
+      const gr = g.createLinearGradient(56, 0, w - 84, 0); gr.addColorStop(0, P[0]); gr.addColorStop(1, P[2]);
+      g.fillStyle = gr; g.fillRect(56, y - 4, ((w - 140) * v) / 100, 8);
+    });
+  }
+}
+Wv.on('settings', render); Wv.on('media', render); Wv.on('spotify', render); Wv.on('cover', render); Wv.on('stats', render); Wv.on('weather', render);
+Wv.on('sys', (d) => { [['cpu', d.cpu], ['gpu', d.gpu || 0], ['mem', d.mem], ['net', Math.min(100, ((d.rx + d.tx) / 12.5e6) * 100)]].forEach(([k, v]) => { sysHist[k].push(v); if (sysHist[k].length > 60) sysHist[k].shift(); }); render(); });
+Wv.init().then(() => { Wv.editChrome(); render(); });
+setInterval(() => { if (nowUI) { nowUI.seek.update(); nowUI.tp.update(); } if (vinyl.active()) vinyl.render(); }, 250);
+if (type === 'now') Wv.run((dt) => { if (vinyl.active()) vinyl.draw(dt); });
+window.addEventListener('resize', () => { if (vinyl.active()) vinyl.render(); });
+setInterval(() => { if (type === 'calendar') render(); }, 60000);
+</script>
+</body></html>

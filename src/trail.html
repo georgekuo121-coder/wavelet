@@ -1,0 +1,50 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Wavelet Trail</title>
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden;pointer-events:none}canvas{position:fixed;inset:0;width:100%;height:100%}</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="common.js"></script>
+<script src="viz.js"></script>
+<script>
+// Ribbon / Sparks / Rings behind the pointer, in time with the music; fades out once the mouse rests.
+const cv = document.getElementById('c');
+let pts = [], sparks = [], rings = [], last = { x: -1, y: -1 }, still = 0;
+Wv.init();
+Wv.run((dt, t) => {
+  const T = Wv.st.s.pro.trail, { g, w, h } = Wv.fit(cv), A = Wv.A, P = Wv.palette(), kind = T.kind, c = Wv.st.cursor;
+  const LEN = T.length ?? 1, WID = T.width ?? 1, AMT = T.amount ?? 1;
+  cv.style.opacity = T.opacity ?? 1;
+  g.clearRect(0, 0, w, h);
+  const moved = Math.hypot(c.x - last.x, c.y - last.y);
+  still = moved < 0.5 ? still + dt : 0;
+  last = { x: c.x, y: c.y };
+  if (still < 0.4) {
+    pts.push({ x: c.x, y: c.y, life: 1 });
+    if (kind === 'Sparks') for (let i = 0; i < (2 + A.level * 6) * AMT; i++) sparks.push({ x: c.x, y: c.y, vx: (Math.random() - 0.5) * 160, vy: (Math.random() - 0.5) * 160 - 30, life: 1, c: P[(Math.random() * 3) | 0] });
+    if (kind === 'Rings' && (A.beat || Math.random() < 0.05 * AMT)) rings.push({ x: c.x, y: c.y, r: 4, life: 1 });
+  }
+  pts.forEach((p) => (p.life -= (dt * 2.2) / LEN)); pts = pts.filter((p) => p.life > 0).slice(-Math.round(60 * LEN));
+  if (kind === 'Ribbon' && pts.length > 2) {
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], k = i / pts.length;
+      g.strokeStyle = Viz.alpha(P[Math.floor(k * 2.99)], b.life * 0.9); g.lineWidth = (2 + k * (8 + A.bass * 14)) * WID;
+      g.shadowColor = P[1]; g.shadowBlur = 12;
+      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+    }
+    g.shadowBlur = 0;
+  }
+  if (kind === 'Sparks') {
+    g.globalCompositeOperation = 'lighter';
+    for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 200 * dt; s.life -= (dt * 1.6) / LEN; g.globalAlpha = Math.max(0, s.life); g.fillStyle = s.c; g.beginPath(); g.arc(s.x, s.y, (1.5 + A.treble * 2) * WID, 0, 7); g.fill(); }
+    sparks = sparks.filter((s) => s.life > 0).slice(-500); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  }
+  if (kind === 'Rings') {
+    for (const r of rings) { r.r += dt * (60 + A.bass * 160); r.life -= (dt * 1.2) / LEN; g.strokeStyle = Viz.alpha(P[1], Math.max(0, r.life)); g.lineWidth = 2 * WID; g.beginPath(); g.arc(r.x, r.y, r.r, 0, 7); g.stroke(); }
+    rings = rings.filter((r) => r.life > 0);
+    for (const p of pts) { g.fillStyle = Viz.alpha(P[0], p.life * 0.5); g.beginPath(); g.arc(p.x, p.y, 2, 0, 7); g.fill(); }
+  }
+});
+</script>
+</body></html>

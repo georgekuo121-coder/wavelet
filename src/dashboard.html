@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>Wavelet</title>
+<style>
+  :root{--bg:#0b0b12;--panel:#14141f;--line:#ffffff14;--fg:#e9e9f2;--mut:#8b8ba3;--acc:#a78bfa}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px 'Segoe UI','Microsoft JhengHei',sans-serif}
+  #app{display:grid;grid-template-columns:210px 1fr;height:100%}
+  nav{background:#0e0e17;border-right:1px solid var(--line);padding:16px 10px;overflow:auto}
+  nav h1{font-size:18px;margin:4px 10px 16px;display:flex;align-items:center;gap:8px}
+  nav h1 i{width:20px;height:20px;border-radius:6px;background:linear-gradient(135deg,#6366f1,#ec4899)}
+  nav .sec{font-size:10px;letter-spacing:.14em;color:var(--mut);margin:14px 10px 6px}
+  nav a{display:block;padding:8px 10px;border-radius:8px;color:var(--fg);text-decoration:none;cursor:pointer;font-size:13px}
+  nav a:hover{background:#ffffff0a} nav a.on{background:linear-gradient(90deg,#6366f133,#ec489922)}
+  main{overflow:auto;padding:22px 28px 60px}
+  h2{margin:0 0 4px;font-size:22px} .sub{color:var(--mut);margin-bottom:18px;font-size:13px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:14px}
+  .card h3{margin:0 0 12px;font-size:14px;display:flex;align-items:center;gap:8px}
+  .ctl{display:grid;grid-template-columns:170px 1fr;align-items:center;gap:10px;padding:7px 0;border-top:1px solid #ffffff08}
+  .ctl:first-of-type{border-top:0}
+  .ctl label{color:#c9c9d8;font-size:13px}
+  input[type=range]{width:100%;accent-color:var(--acc)}
+  .rng{display:flex;align-items:center;gap:10px} .rng output{min-width:52px;text-align:right;font-variant-numeric:tabular-nums;color:var(--mut);font-size:12px}
+  select,input[type=text],input[type=time]{background:#0d0d16;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit;min-width:180px}
+  button{background:#ffffff10;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer}
+  button:hover{background:#ffffff1c} button.pri{background:linear-gradient(135deg,#6366f1,#ec4899);border:0}
+  .sw{position:relative;width:40px;height:22px;display:inline-block}
+  .sw input{opacity:0;width:0;height:0}
+  .sw span{position:absolute;inset:0;background:#ffffff1a;border-radius:11px;transition:.2s;cursor:pointer}
+  .sw span:before{content:'';position:absolute;width:16px;height:16px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
+  .sw input:checked+span{background:linear-gradient(90deg,#6366f1,#ec4899)} .sw input:checked+span:before{transform:translateX(18px)}
+  #preview{width:100%;height:240px;border-radius:12px;background:radial-gradient(ellipse at center,#1a1a2a,#09090f);display:block}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+  .tile{background:#0d0d16;border:1px solid var(--line);border-radius:10px;cursor:pointer;overflow:hidden}
+  .tile.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+  .tile canvas{width:100%;height:70px;display:block}
+  .tile div{font-size:12px;padding:5px 8px;display:flex;justify-content:space-between}
+  .pro{font-size:9px;letter-spacing:.1em;background:linear-gradient(90deg,#f59e0b,#ec4899);color:#000;border-radius:4px;padding:1px 5px;font-weight:700}
+  .swatches{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .swatches b{width:28px;height:28px;border-radius:50%;cursor:pointer;border:2px solid transparent}
+  .swatches b.on{border-color:#fff}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chips button.on{background:linear-gradient(135deg,#6366f155,#ec489955);border-color:#ffffff40}
+  .meter{height:8px;border-radius:4px;background:#ffffff10;overflow:hidden} .meter i{display:block;height:100%;background:linear-gradient(90deg,#10b981,#f59e0b,#ef4444);width:0}
+  .note{color:var(--mut);font-size:12px;line-height:1.6}
+  kbd{background:#ffffff14;border-radius:4px;padding:1px 6px;font-size:12px}
+  table{border-collapse:collapse;width:100%} td{padding:6px 4px;border-top:1px solid #ffffff08}
+</style></head>
+<body>
+<div id="app">
+  <nav id="nav"></nav>
+  <main id="main"></main>
+</div>
+<script src="common.js"></script>
+<script src="viz.js"></script>
+<script src="stage.js"></script>
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+let S = null, page = 'vis', audioStatus = null, nativeOk = true;
+const PAGES = [
+  ['小工具', [['vis', '視覺化'], ['stage', '逐字歌詞舞台'], ['clock', '桌面時鐘'], ['lyrics', '歌詞'], ['full', '全螢幕']]],
+  ['PRO', [['wall', '動態桌布'], ['glow', '螢幕光暈'], ['fluid', '流體'], ['cards', '桌面卡片'], ['trail', '游標拖尾'], ['mood', '心情同步'], ['profiles', '設定檔']]],
+  ['系統', [['audio', '音訊'], ['spotify', '連接 Spotify'], ['remote', 'iPad 畫面'], ['system', '系統']]],
+];
+const get = (p) => p.split('.').reduce((o, k) => (o == null ? o : o[k]), S);
+function patchOf(p, v) { const o = {}; let c = o; const ks = p.split('.'); ks.slice(0, -1).forEach((k) => (c = c[k] = {})); c[ks.at(-1)] = v; return o; }
+const set = (p, v) => { const ks = p.split('.'); let c = S; ks.slice(0, -1).forEach((k) => (c = c[k])); c[ks.at(-1)] = v; return api.patch(patchOf(p, v)); };
+
+/* ---------- control builders ---------- */
+function row(label, el) { const d = document.createElement('div'); d.className = 'ctl'; d.innerHTML = `<label>${label}</label>`; d.appendChild(el); return d; }
+function toggle(label, p) { const l = document.createElement('label'); l.className = 'sw'; l.innerHTML = '<input type="checkbox"><span></span>'; const i = $('input', l); i.checked = !!get(p); i.onchange = () => set(p, i.checked); return row(label, l); }
+function range(label, p, min, max, step = 0.01, unit = '') {
+  const d = document.createElement('div'); d.className = 'rng';
+  const i = document.createElement('input'); Object.assign(i, { type: 'range', min, max, step, value: get(p) ?? min });
+  const v = document.createElement('output');
+  const fmt = (x) => (step >= 1 ? Math.round(x) : (+x).toFixed(step < 0.1 ? 2 : 1)) + unit;
+  v.textContent = fmt(i.value);
+  let tm; i.oninput = () => { v.textContent = fmt(i.value); clearTimeout(tm); tm = setTimeout(() => set(p, +i.value), 30); };
+  i.ondblclick = () => { const def = i.dataset.def; if (def != null) { i.value = def; i.oninput(); } };
+  d.append(i, v); return row(label, d);
+}
+function select(label, p, opts) { const s = document.createElement('select'); opts.forEach((o) => { const [v, t] = Array.isArray(o) ? o : [o, o]; s.add(new Option(t, v)); }); s.value = get(p); s.onchange = () => set(p, s.value); return row(label, s); }
+function text(label, p) { const i = document.createElement('input'); i.type = 'text'; i.value = get(p) || ''; i.onchange = () => set(p, i.value); return row(label, i); }
+function color(label, p) { const i = document.createElement('input'); i.type = 'color'; i.value = get(p) || '#a78bfa'; i.oninput = () => set(p, i.value); return row(label, i); }
+function chips(label, p, opts, after) { const d = document.createElement('div'); d.className = 'chips'; opts.forEach((o) => { const b = document.createElement('button'); b.textContent = o; b.className = get(p) === o ? 'on' : ''; b.onclick = () => { set(p, o); [...d.children].forEach((c) => (c.className = c === b ? 'on' : '')); after && after(o); }; d.appendChild(b); }); return row(label, d); }
+function btn(label, fn, cls = '') { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onclick = fn; return b; }
+function card(title, ...kids) { const c = document.createElement('div'); c.className = 'card'; if (title) c.innerHTML = `<h3>${title}</h3>`; kids.flat().forEach((k) => k && c.appendChild(k)); return c; }
+function html(s) { const d = document.createElement('div'); d.innerHTML = s; return d; }
+const placement = (p, overlay) => select('位置', p, [['wallpaper', '在桌布上（視窗後面）'], ['top', '永遠在最上層'], ...(overlay ? [['overlay', '浮在最上層，滑鼠可穿透']] : []), ['normal', '一般視窗']]);
+let stageTiles = [];
+const pro = '<span class="pro">PRO</span>';
+
+/* ---------- pages ---------- */
+let tiles = [];
+const RENDER = {
+  vis() {
+    tiles = [];
+    const cv = document.createElement('canvas'); cv.id = 'preview';
+    const grid = document.createElement('div'); grid.className = 'tiles';
+    Viz.ALL.forEach((st) => {
+      const t = document.createElement('div'); t.className = 'tile' + (S.vis.style === st ? ' on' : '');
+      t.innerHTML = `<canvas></canvas><div>${st}${Viz.PRO.includes(st) ? pro : ''}</div>`;
+      t.onclick = () => { set('vis.style', st); set('vis.look', 0); [...grid.children].forEach((c) => c.classList.toggle('on', c === t)); renderLooks(); };
+      grid.appendChild(t); tiles.push([st, $('canvas', t)]);
+    });
+    const sw = document.createElement('div'); sw.className = 'swatches';
+    Object.entries(Wv.THEMES).forEach(([n, c]) => { const b = document.createElement('b'); b.title = n; b.style.background = `linear-gradient(135deg,${c[0]},${c[2]})`; b.className = !S.vis.accent && S.vis.theme === n ? 'on' : ''; b.onclick = () => { api.patch({ vis: { theme: n, accent: null } }); S.vis.theme = n; S.vis.accent = null; [...sw.children].forEach((x) => x.classList && x.classList.toggle('on', x === b)); }; sw.appendChild(b); });
+    const ci = document.createElement('input'); ci.type = 'color'; ci.value = S.vis.accent || '#a78bfa'; ci.title = '自訂顏色（自動產生三色漸層）'; ci.oninput = () => { set('vis.accent', ci.value); [...sw.children].forEach((x) => x.classList && x.classList.remove('on')); };
+    sw.appendChild(ci);
+    const looks = document.createElement('div'); looks.id = 'looks';
+    const preset = document.createElement('div');
+    preset.append(btn('套用', async () => { if (!confirm('會改變視覺化、逐字歌詞、時鐘和「正在播放」卡片的樣式和位置。目前的設定會先存成「套用前備份」設定檔，隨時可以換回來。要套用嗎？')) return; await api.cmd('preset-reel'); location.reload(); }, 'pri'));
+    return [
+      card('一鍵版面：太空桌面', html('<div class="note" style="margin-bottom:8px">中間是圓形封面加白色放射光條（Halo）、左邊大字海報歌詞（Poster）、左下角半露的黑膠唱片和播放清單、右上角小時鐘。換上深色或太空桌布效果最好。</div>'), row('Reels 版面', preset)),
+      card('', cv, html('<div class="note" style="margin-top:8px">即時預覽：用你正在播放的真實音訊繪製</div>')),
+      card('樣式', grid, looks),
+      card('配色', row('主題 / 自訂色', sw), range('光暈', 'vis.glow', 0, 1.5), range('背景板', 'vis.backdrop', 0, 0.9), range('邊緣羽化', 'vis.feather', 0, 2.5)),
+      card('效果數值', range('振幅（高度）', 'vis.scale', 0.2, 3), range('密度（條數）', 'vis.density', 0, 1), range('粗細', 'vis.thick', 0.3, 2.5), range('動畫速度', 'vis.speed', 0, 3), range('倒影（Bars）', 'vis.reflection', 0, 0.6)),
+      card('正在播放', toggle('顯示曲目資訊', 'vis.nowPlaying'), toggle('在這個小工具裡顯示歌詞', 'vis.lyrics'), toggle('顯示進度條（可拖曳快轉）', 'vis.seekBar'), select('卡片版面', 'vis.layout', [['Compact', '精簡'], ['Centred', '置中'], ['Cover', '大封面'], ['Text', '只有文字']]), toggle('專輯封面光暈', 'vis.artGlow'), range('封面光暈強度', 'vis.artGlowAmount', 0, 1)),
+      card('擺放', toggle('啟用', 'vis.enabled'), placement('vis.placement'), toggle('橫幅（橫跨整個螢幕）', 'vis.banner'), range('不透明度', 'vis.opacity', 0.2, 1), toggle('鎖定位置', 'vis.lock'),
+        row('移動 / 大小', (() => { const d = document.createElement('div'); d.append(btn('進入排版模式 (Ctrl+Alt+E)', () => api.cmd('edit')), ' ', btn('重設位置', () => api.cmd('reset-layout'))); return d; })())),
+    ];
+  },
+  stage() {
+    stageTiles = [];
+    const groups = document.createElement('div');
+    let lastFam = '';
+    let grid;
+    Stage.STYLES.forEach(([name, fam, desc]) => {
+      if (fam !== lastFam) {
+        lastFam = fam;
+        groups.insertAdjacentHTML('beforeend', `<div class="note" style="margin:12px 0 6px">${{ 文字: '文字本身會動', 圖案: '文字一邊畫出圖案', 手機: '手機畫面（保留自己的配色）' }[fam]}</div>`);
+        grid = document.createElement('div'); grid.className = 'tiles'; grid.style.gridTemplateColumns = 'repeat(auto-fill,minmax(180px,1fr))'; groups.appendChild(grid);
+      }
+      const t = document.createElement('div'); t.className = 'tile' + (S.stage.style === name ? ' on' : ''); t.title = desc;
+      t.innerHTML = `<canvas style="height:120px;background:#07070c"></canvas><div>${name}</div>`;
+      t.onclick = () => { set('stage.style', name); groups.querySelectorAll('.tile').forEach((c) => c.classList.toggle('on', c === t)); };
+      grid.appendChild(t); stageTiles.push([name, $('canvas', t)]);
+    });
+    const status = html('<div id="lyst" class="note" style="line-height:1.8"></div>');
+    const nud = document.createElement('div');
+    nud.append(btn('提前 0.25 秒', () => api.cmd('nudge', -0.25)), ' ', btn('延後 0.25 秒', () => api.cmd('nudge', 0.25)), ' ', btn('歸零', () => api.cmd('nudge', 0)), html('<span class="note" id="nudv" style="margin-left:10px"></span>'));
+    return [
+      card('逐字歌詞舞台', toggle('啟用 (Ctrl+Alt+L)', 'stage.enabled'), placement('stage.placement', true), toggle('沒有音樂時播放示範', 'stage.demoWhenIdle'), toggle('鎖定位置', 'stage.lock'),
+        html('<div class="note">每個字在被唱到的瞬間亮起。滑鼠移上去可拖曳、右下角縮放、單擊換下一種樣式。</div>')),
+      card(`樣式（${Stage.STYLES.length} 種）`, groups),
+      card('外觀', range('大小', 'stage.size', 0.4, 2.5), select('字型', 'stage.font', ['Segoe UI', 'Segoe UI Variable Display', 'Bahnschrift', 'Arial Black', 'Impact', 'Georgia', 'Cambria', 'Trebuchet MS', 'Times New Roman']),
+        toggle('配色跟隨專輯封面', 'stage.matchCover'), color('文字（唱過）', 'stage.textColor'), color('目前的字', 'stage.highlight'), color('還沒唱到', 'stage.secondary'),
+        range('背景變暗', 'stage.dim', 0, 0.9), range('不透明度', 'stage.opacity', 0.2, 1)),
+      card('歌詞狀態', status, row('這首歌的時間微調', nud), html('<div class="note">只影響目前這首歌，換歌自動歸零。快捷鍵 <kbd>Ctrl+Alt+[</kbd> / <kbd>Ctrl+Alt+]</kbd>。全部歌曲的固定偏移在「歌詞」頁。</div>')),
+    ];
+  },
+  clock() {
+    return [card('桌面時鐘', toggle('啟用', 'clock.enabled'), chips('樣式', 'clock.style', ['Digital', 'Stacked', 'Minimal', 'Analog', 'Words']),
+      select('字型', 'clock.font', ['Segoe UI', 'Segoe UI Variable Display', 'Bahnschrift', 'Consolas', 'Georgia']),
+      range('大小', 'clock.size', 32, 200, 1), range('粗細', 'clock.weight', 100, 900, 100), range('字距', 'clock.spacing', -4, 20, 0.5), range('不透明度', 'clock.opacity', 0.2, 1)),
+    card('顏色與效果', select('顏色', 'clock.color', [['theme', '跟隨視覺化主題'], ['solid', '單色'], ['gradient', '雙色漸層']]), color('顏色 1', 'clock.solid'), color('顏色 2', 'clock.solid2'),
+      toggle('24 小時制', 'clock.h24'), toggle('顯示秒', 'clock.seconds'), select('日期', 'clock.date', [['long', '完整'], ['short', '簡短'], ['none', '不顯示']]), toggle('陰影', 'clock.shadow'), toggle('光暈', 'clock.glow')),
+    card('擺放', placement('clock.placement'), toggle('鎖定位置', 'clock.lock'))];
+  },
+  lyrics() {
+    return [card('歌詞', toggle('顯示同步歌詞', 'lyrics.enabled'), chips('樣式', 'lyrics.style', ['Line', 'Fade', 'Stack', 'Rise', 'Pop', 'Karaoke', 'Scatter']),
+      range('字體大小（小工具）', 'lyrics.size', 10, 36, 1, 'px'), range('字體大小（全螢幕）', 'lyrics.fullSize', 16, 72, 1, 'px'), range('不透明度', 'lyrics.opacity', 0.2, 1), range('時間微調', 'lyrics.offset', -3, 3, 0.1, ' 秒'),
+      html('<div class="note">Line、Fade 為免費樣式；Stack、Rise、Pop、Karaoke、Scatter 對應 Pro。歌詞從 lrclib.net 依「歌名 + 歌手」查詢，只有這兩個欄位會送出。</div>'))];
+  },
+  full() {
+    return [card('全螢幕播放', select('視覺化', 'full.style', Viz.ALL), select('配色', 'full.colors', [['album', '專輯封面配色'], ...Object.keys(Wv.THEMES)]),
+      range('背景模糊', 'full.blur', 0, 150, 1, 'px'), range('背景亮度', 'full.brightness', 0.1, 1.2), range('背景流動速度', 'full.drift', 0, 4), range('封面大小', 'full.coverSize', 0.5, 1.6), range('低音漣漪', 'full.ripple', 0, 1.6),
+      row('開啟', btn('進入全螢幕 (Ctrl+Alt+F)', () => api.cmd('fullscreen'), 'pri')),
+      html('<div class="note">全螢幕中：<kbd>Space</kbd> 播放/暫停 · <kbd>←</kbd><kbd>→</kbd> 上/下一首 · <kbd>V</kbd> 換視覺化 · <kbd>C</kbd> 換配色 · <kbd>Esc</kbd> 離開</div>'))];
+  },
+  wall() {
+    return [
+      !nativeOk ? html('<div class="card note">⚠ 無法嵌入桌布層（原生模組未載入），動態桌布不會顯示。</div>') : null,
+      card('環境 ' + pro, toggle('啟用', 'pro.environment.enabled'), select('場景', 'pro.environment.scene', [['Auto', '自動（依歌曲）'], ['Float', '漂浮（安靜）'], ['Rain', '下雨（厚重）'], ['Neon', '霓虹幾何（電子）']]),
+        range('數量 / 強度', 'pro.environment.intensity', 0.1, 3), range('速度', 'pro.environment.speed', 0, 3), range('大小', 'pro.environment.size', 0.3, 3), range('不透明度', 'pro.environment.opacity', 0.1, 1)),
+      card('活桌布 ' + pro, toggle('啟用', 'pro.living.enabled'), row('圖片', (() => { const d = document.createElement('div'); d.append(btn('選擇圖片…', async () => { await api.cmd('pick-image'); }), ' ', html(`<span class="note">${S.pro.living.image ? decodeURI(S.pro.living.image.split('/').pop()) : '尚未選擇'}</span>`)); return d; })()),
+        range('低音膨脹', 'pro.living.swell', 0, 4), range('節拍光芒', 'pro.living.bloom', 0, 3), range('搖擺', 'pro.living.sway', 0, 3),
+        html('<div class="note">前景會隨低音膨脹，天空在每一拍綻放光芒。前景/天空以畫面上下區域近似切分。</div>')),
+      card('專輯背景 ' + pro, toggle('啟用', 'pro.albumBackdrop.enabled'), range('模糊', 'pro.albumBackdrop.blur', 0, 200, 1, 'px'), range('亮度', 'pro.albumBackdrop.brightness', 0.1, 1.3), range('飽和度', 'pro.albumBackdrop.saturation', 0, 3), range('流動速度', 'pro.albumBackdrop.drift', 0, 4), html('<div class="note">目前歌曲的封面模糊成緩慢流動的光，放在桌面圖示後面。</div>')),
+      card('跨螢幕 Span ' + pro, toggle('所有螢幕當成一張畫布', 'pro.span'), html('<div class="note">從左螢幕出發的波會剛好在節拍上抵達右螢幕。</div>')),
+    ];
+  },
+  glow() { return [card('螢幕光暈 ' + pro, toggle('啟用', 'pro.screenGlow.enabled'), select('顯示在', 'pro.screenGlow.displays', [['all', '所有螢幕'], ['primary', '只有主螢幕']]), chips('樣式', 'pro.screenGlow.style', ['Rim', 'Edge', 'Pulse', 'Corners', 'Bottom', 'Top', 'Sides', 'Rainbow', 'Breathe', 'Spectrum', 'Taskbar']), range('強度', 'pro.screenGlow.intensity', 0.1, 2), range('寬度', 'pro.screenGlow.width', 0.2, 4), range('速度', 'pro.screenGlow.speed', 0, 4), html('<div class="note">邊緣光線不會攔截滑鼠，可以照常工作。</div>')),
+    card('Rim 邊框光（Lumn 風格）', select('顏色', 'pro.screenGlow.rim.colorMode', [['album', '跟隨專輯封面'], ['manual', '自己選']]), color('主色', 'pro.screenGlow.rim.primary'), color('副色', 'pro.screenGlow.rim.secondary'),
+      range('主色比例', 'pro.screenGlow.rim.ratio', 0.05, 0.95), select('動畫', 'pro.screenGlow.rim.animation', [['music', '跟著音樂跳動'], ['idle', '靜止的柔光']]),
+      range('粗細', 'pro.screenGlow.rim.thickness', 0, 3), range('光暈範圍', 'pro.screenGlow.rim.glow', 0, 3),
+      html('<div class="note">從貼著螢幕邊緣的細線，到整片漫出來的光都可以。</div>'))]; },
+  fluid() { return [card('流體 ' + pro, toggle('啟用', 'pro.fluid.enabled'), chips('種類', 'pro.fluid.kind', ['Liquid', 'Smoke', 'Particles']),
+    range('數量', 'pro.fluid.amount', 0.2, 3), range('音樂攪動', 'pro.fluid.react', 0, 3), range('滑鼠攪動', 'pro.fluid.mouse', 0, 3), range('重力', 'pro.fluid.gravity', -1, 3), range('黏稠度', 'pro.fluid.damping', 0.9, 0.999, 0.001),
+    placement('pro.fluid.placement'), toggle('鎖定位置', 'pro.fluid.lock'))]; },
+  cards() {
+    const C = (k, name, extra = []) => card(name + ' ' + pro, toggle('啟用', `pro.cards.${k}.enabled`), toggle('玻璃卡片', `pro.cards.${k}.glass`), range('不透明度', `pro.cards.${k}.opacity`, 0.2, 1), ...extra, placement(`pro.cards.${k}.placement`), toggle('鎖定位置', `pro.cards.${k}.lock`));
+    return [C('now', '正在播放', [chips('外觀', 'pro.cards.now.look', ['Card', 'Vinyl']), toggle('黑膠唱片播放時旋轉', 'pro.cards.now.spin'),
+      html('<div class="note">Vinyl：封面印在半露的黑膠唱片上，旁邊列出正在播放和最近播過的歌。Windows 的媒體介面拿不到播放器的待播清單，所以列的是最近播放。建議大小約 560×360。</div>')]),C('stats', '聆聽統計'), C('calendar', '月曆'), C('weather', '天氣', [text('城市', 'pro.cards.weather.city')]), C('sysmon', '系統監控', [chips('外觀', 'pro.cards.sysmon.look', ['Meters', 'Graphs', 'Rings'])])];
+  },
+  trail() { return [card('游標拖尾 ' + pro, toggle('啟用', 'pro.trail.enabled'), chips('樣式', 'pro.trail.kind', ['Ribbon', 'Sparks', 'Rings']),
+    range('長度', 'pro.trail.length', 0.2, 4), range('粗細', 'pro.trail.width', 0.2, 4), range('數量', 'pro.trail.amount', 0.2, 4), range('不透明度', 'pro.trail.opacity', 0.1, 1), html('<div class="note">滑鼠停下來後會慢慢消失。</div>'))]; },
+  mood() { return [card('心情同步 ' + pro, toggle('所有小工具使用目前歌曲封面的顏色', 'pro.moodSync'), html('<div class="note">換歌時，視覺化、時鐘、卡片、光暈、桌布全部一起換色。</div>'))]; },
+  profiles() {
+    const list = document.createElement('table');
+    list.innerHTML = S.pro.profiles.length ? '' : '<tr><td class="note">還沒有設定檔</td></tr>';
+    S.pro.profiles.forEach((p) => {
+      const tr = document.createElement('tr');
+      const auto = p.auto ? [p.auto.from && p.auto.to ? `${p.auto.from}–${p.auto.to}` : '', p.auto.app || ''].filter(Boolean).join(' · ') : '手動';
+      tr.innerHTML = `<td><b>${Wv.esc(p.name)}</b>${S.pro.activeProfile === p.name ? ' <span class="pro">使用中</span>' : ''}</td><td class="note">${Wv.esc(auto || '手動')}</td><td style="text-align:right"></td>`;
+      tr.lastChild.append(btn('套用', () => api.cmd('profile-apply', p.name)), ' ', btn('刪除', () => api.cmd('profile-delete', p.name)));
+      list.appendChild(tr);
+    });
+    const f = html(`<div class="ctl"><label>名稱</label><input type="text" id="pn" placeholder="例如：工作、遊戲、晚上"></div>
+      <div class="ctl"><label>自動切換時段（選填）</label><div><input type="time" id="pf"> – <input type="time" id="pt"></div></div>
+      <div class="ctl"><label>開啟此程式時（選填）</label><input type="text" id="pa" placeholder="例如：game.exe"></div>`);
+    const save = btn('儲存目前的版面為設定檔', async () => {
+      const name = $('#pn', f).value.trim(); if (!name) return;
+      const from = $('#pf', f).value, to = $('#pt', f).value, app = $('#pa', f).value.trim();
+      await api.cmd('profile-save', { name, auto: from || app ? { from, to, app } : null });
+    }, 'pri');
+    return [card('設定檔 ' + pro, list), card('新增', f, save, html('<div class="note" style="margin-top:8px">也可以從系統匣圖示快速切換。</div>'))];
+  },
+  audio() {
+    const opts = [['auto', '自動（系統音訊 loopback）'], ...((audioStatus && audioStatus.devices) || []).map((d) => [d.id, '輸入：' + d.label])];
+    const m = html('<div class="meter"><i id="lvl"></i></div><div class="note" id="ast" style="margin-top:6px"></div>');
+    return [card('音訊來源', select('來源', 'audio.device', opts), row('音量', m), range('靈敏度', 'audio.sens', 0.3, 3), range('平滑度', 'audio.smooth', 0.3, 0.95), range('低音加強', 'audio.bassBoost', 0.2, 3), range('高音加強', 'audio.trebleBoost', 0.2, 3),
+      html('<div class="note">自動模式只會擷取喇叭播放的聲音，絕不會自己開麥克風。音訊只進分析器：不播放、不錄音、不上傳。</div>'))];
+  },
+  spotify() {
+    const st = html('<div id="spst" class="note" style="line-height:1.8"></div>');
+    const acts = document.createElement('div');
+    acts.append(btn('連接 Spotify', () => api.cmd('spotify-connect'), 'pri'), ' ', btn('立即更新', () => api.cmd('spotify-refresh')), ' ', btn('中斷連接', () => api.cmd('spotify-disconnect')));
+    const dev = document.createElement('div'); dev.append(btn('打開 Spotify 開發者後台', () => api.cmd('open-url', 'https://developer.spotify.com/dashboard')));
+    const redirect = html('<code style="user-select:all;background:#ffffff12;padding:3px 8px;border-radius:6px">http://127.0.0.1:43821/callback</code>');
+    return [
+      card('狀態', st, row('', acts)),
+      card('第一次設定（約 3 分鐘，只要做一次）',
+        html(`<ol class="note" style="line-height:2;padding-left:20px;margin:0 0 10px">
+          <li>按下面的按鈕打開 Spotify 開發者後台，用你的 Spotify 帳號登入。</li>
+          <li>按「Create app」。名稱和說明隨便填，例如 Wavelet。</li>
+          <li>「Redirect URIs」貼上下面這一行，按 Add。</li>
+          <li>「Which API/SDKs are you planning to use?」勾 <b>Web API</b>，同意條款後按 Save。</li>
+          <li>進入剛建立的 app → Settings，複製「Client ID」，貼到下面的欄位。</li>
+          <li>回到上面按「連接 Spotify」，在瀏覽器裡按「同意」。</li></ol>`),
+        row('開發者後台', dev), row('Redirect URI', redirect), text('Client ID', 'spotify.clientId'),
+        html('<div class="note">Wavelet 只要求兩個唯讀權限：讀取播放狀態和目前播放的歌，不能改你的播放清單或帳號。不需要 Client Secret。登入用的金鑰只存在這台電腦，並用 Windows 帳號加密。</div>')),
+    ];
+  },
+  remote() {
+    const box = html('<div id="rmbox" class="note" style="line-height:1.8">讀取中…</div>');
+    const acts = document.createElement('div');
+    acts.append(btn('換一個新連結', async () => { if (confirm('舊的連結和已加到 iPad 主畫面的圖示都會失效，要重新掃描。確定嗎？')) { await api.cmd('remote-newlink'); updateRemote(); } }));
+    return [
+      card('iPad 畫面', toggle('啟用', 'remote.enabled'), box, row('', acts)),
+      card('iPad 聲音', toggle('iPad 開聲音時，電腦喇叭靜音', 'remote.mutePC'),
+        html('<div class="note">在 iPad 畫面右上角按「🔈 開聲音」，電腦正在播的聲音就會從 iPad 播出來，任何程式的聲音都可以。聲音大約慢 0.3 秒，iPad 上的光條和歌詞會跟著延後，所以還是對得上。iPad 關掉聲音或離開頁面後，電腦喇叭會自動恢復。</div>')),
+      card('怎麼用',
+        html(`<ol class="note" style="line-height:2;padding-left:20px;margin:0">
+          <li>開啟上面的「啟用」。如果 Windows 跳出防火牆視窗，勾「私人網路」後按「允許」。</li>
+          <li>iPad 和這台電腦連同一個 Wi-Fi。</li>
+          <li>用 iPad 的相機掃描 QR code，用 Safari 打開。</li>
+          <li>在 Safari 按「分享」→「加入主畫面」，之後從主畫面打開就是全螢幕，而且不用再掃描。</li></ol>
+          <div class="note" style="margin-top:10px">畫面右上角可以切換「唱片模式」和「歌詞模式」。iPad 會跟著電腦播的歌顯示封面、逐字歌詞和接下來播放，光條跟著電腦的聲音跳動，也可以在 iPad 上切歌、暫停和拖進度條。電腦和 Wavelet 要保持開著。</div>
+          <div class="note" style="margin-top:10px">只有拿到這個連結的人才看得到：連結裡有一組隨機密碼，同一個 Wi-Fi 的其他人猜不到。不想讓別人看時，關掉「啟用」或換一個新連結。</div>`)),
+    ];
+  },
+  system() {
+    return [card('系統', toggle('開機時啟動', 'system.launch'), select('畫面更新率', 'system.fps', [[30, '30 fps'], [60, '60 fps'], [120, '120 fps']].map(([v, t]) => [v, t])), toggle('被視窗蓋住時暫停', 'system.pauseCovered'), toggle('滑鼠移到桌面小工具上可直接拖曳', 'system.hoverMove')),
+      card('快捷鍵', html('<table><tr><td><kbd>Ctrl+Alt+M</kbd></td><td>隱藏 / 顯示所有小工具</td></tr><tr><td><kbd>Ctrl+Alt+F</kbd></td><td>全螢幕</td></tr><tr><td><kbd>Ctrl+Alt+E</kbd></td><td>移動 / 調整小工具</td></tr></table>')),
+      card('關於', html('<div class="note">Wavelet 1.0 · 所有功能皆已開放 · 設定存在本機</div>'), row('', btn('結束 Wavelet', () => api.cmd('quit'))))];
+  },
+};
+function renderLooks() {
+  const el = $('#looks'); if (!el) return;
+  const L = Viz.LOOKS[S.vis.style]; el.innerHTML = '';
+  if (!L) return;
+  const d = document.createElement('div'); d.className = 'chips'; d.style.marginTop = '12px';
+  L.forEach((n, i) => { const b = btn(n, () => { set('vis.look', i); [...d.children].forEach((c) => (c.className = c === b ? 'on' : '')); }); b.className = (S.vis.look || 0) % L.length === i ? 'on' : ''; d.appendChild(b); });
+  el.appendChild(row('外觀', d));
+}
+function nav() {
+  $('#nav').innerHTML = '<h1><i></i>Wavelet</h1>';
+  PAGES.forEach(([sec, items]) => {
+    $('#nav').insertAdjacentHTML('beforeend', `<div class="sec">${sec}</div>`);
+    items.forEach(([k, t]) => { const a = document.createElement('a'); a.textContent = t; a.className = k === page ? 'on' : ''; a.onclick = () => { page = k; render(); }; $('#nav').appendChild(a); });
+  });
+}
+const TITLES = { stage: ['逐字歌詞舞台', `${Stage.STYLES.length} 種樣式，每個字在被唱到時亮起`], vis: ['視覺化', `${Viz.ALL.length} 種風格，一鍵切換`], clock: ['桌面時鐘', '同一張桌布上的第二個小工具'], lyrics: ['歌詞', '跟著時間顯示正在播放的歌詞'], full: ['全螢幕', '整個螢幕就是播放器'], wall: ['動態桌布', '讓整個桌面跟著音樂動'], glow: ['螢幕光暈', '邊緣光線與工作列頻譜'], fluid: ['流體', '音樂和滑鼠都能攪動'], cards: ['桌面卡片', '正在播放、統計、月曆、天氣、系統監控'], trail: ['游標拖尾', '跟著節奏的滑鼠軌跡'], mood: ['心情同步', '顏色跟著封面走'], profiles: ['設定檔', '工作、遊戲、晚上各一套'], audio: ['音訊', '聽你的喇叭，不是你的房間'], spotify: ['連接 Spotify', '讓黑膠唱片卡片顯示接下來要播的歌'], remote: ['iPad 畫面', '把正在播放的歌放到 iPad 上'], system: ['系統', ''] };
+function render() {
+  nav();
+  const m = $('#main'); m.innerHTML = `<h2>${TITLES[page][0]}</h2><div class="sub">${TITLES[page][1]}</div>`;
+  RENDER[page]().forEach((c) => c && m.appendChild(c));
+  if (page === 'vis') renderLooks();
+  if (page === 'audio') updateAudio();
+  if (page === 'spotify') updateSpotify();
+  if (page === 'remote') updateRemote();
+}
+function updateSpotify() {
+  const el = $('#spst'); if (!el) return;
+  const s = Wv.st.spotify || {}, E = Wv.esc;
+  const q = (s.queue || []).slice(0, 5).map((t) => `<li>${E(t.title)} <span style="opacity:.6">— ${E(t.artist)}</span></li>`).join('');
+  el.innerHTML = (s.connected ? `● 已連接${s.user ? '：' + E(s.user) : ''}` : '○ 尚未連接') + (s.error ? `<br><span style="color:#ff8a8a">${E(s.error)}</span>` : '') +
+    (s.connected ? (q ? `<br>接下來：<ol style="margin:4px 0 0;padding-left:20px">${q}</ol>` : '<br>目前沒有待播的歌（Spotify 沒在播放，或播放清單已到最後）') : '');
+}
+Wv.on('spotify', updateSpotify);
+async function updateRemote() {
+  const el = $('#rmbox'); if (!el) return;
+  const r = await api.cmd('remote-info'), E = Wv.esc;
+  if (!$('#rmbox')) return;
+  if (!r.enabled) { el.innerHTML = '○ 尚未啟用。開啟後這裡會出現 QR code。'; return; }
+  if (r.error) { el.innerHTML = `<span style="color:#ff8a8a">無法啟動：${E(r.error)}</span>`; return; }
+  if (r.urls.length < 2) { el.innerHTML = '<span style="color:#ff8a8a">這台電腦現在沒有連上區域網路（Wi-Fi 或網路線），iPad 連不到。</span>'; return; }
+  el.innerHTML = `<div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap">
+    <div style="width:180px;height:180px;background:#fff;border-radius:10px;padding:6px">${r.qr}</div>
+    <div>● 執行中 · 目前有 <b>${r.clients}</b> 台裝置在看${r.listening ? `，<b>${r.listening}</b> 台開著聲音` : ''}<br>
+    或在 iPad 的 Safari 輸入：<br><code style="user-select:all;background:#ffffff12;padding:3px 8px;border-radius:6px;word-break:break-all">${E(r.urls[0])}</code>
+    ${r.urls.length > 1 ? '<br><span style="opacity:.7">連不上的話試試：' + r.urls.slice(1).map(E).join('、') + '</span>' : ''}</div></div>`;
+}
+Wv.on('remote', () => { if (page === 'remote') updateRemote(); });
+function updateAudio() { const st = $('#ast'); if (st && audioStatus) st.textContent = '狀態：' + audioStatus.status + (audioStatus.error ? `（${audioStatus.error}）` : ''); }
+Wv.on('audio-status', (a) => { audioStatus = a; updateAudio(); });
+Wv.on('settings', (s) => {
+  const prof = JSON.stringify(S && S.pro.profiles) !== JSON.stringify(s.pro.profiles) || (S && S.pro.activeProfile) !== s.pro.activeProfile;
+  const img = (S && S.pro.living.image) !== s.pro.living.image;
+  S = s; if (prof || (img && page === 'wall')) render();
+});
+Wv.init().then((snap) => { S = snap.settings; audioStatus = snap.audioStatus; nativeOk = snap.nativeOk; render(); });
+Wv.run((dt, t) => {
+  const P = Wv.palette();
+  const pv = $('#preview');
+  if (pv) { const { g, w, h } = Wv.fit(pv); const v = S.vis; Viz.draw(v.style, g, w, h, Wv.A, P, t, { look: v.look, density: v.density, glow: v.glow, dt, scale: v.scale, speed: v.speed, thick: v.thick, refl: v.reflection }); }
+  for (const [st, cv] of tiles) { if (!cv.isConnected) continue; const { g, w, h } = Wv.fit(cv); Viz.draw(st, g, w, h, Wv.A, P, t, { density: 0.3, glow: 0.4, dt }); }
+  const l = $('#lvl'); if (l) l.style.width = Math.min(100, Wv.A.level * 160) + '%';
+  if (page === 'stage') {
+    const st = S.stage, co = st.matchCover && Wv.st.coverPal ? { text: '#ffffff', hl: Wv.st.coverPal[1], sec: '#8e8e9c' } : { text: st.textColor, hl: st.highlight, sec: st.secondary };
+    for (const [name, cv] of stageTiles) { if (!cv.isConnected) continue; const { g, w, h } = Wv.fit(cv); Stage.draw(name, g, w, h, { demo: true, dt }, { font: st.font, size: 0.9, ...co }); }
+    const ls = $('#lyst');
+    if (ls) {
+      const m = Wv.st.media || {}, L = Wv.st.lyrics || {}, lines = L.lines || [];
+      const word = lines.some((x) => /<\d+:\d+/.test(x.text));
+      ls.innerHTML = `● 播放器：${m.title ? '有偵測到播放中的音樂' : '<span style="color:#f59e0b">沒有偵測到播放中的音樂</span>'}<br>` +
+        `● 目前歌曲：${m.title ? Wv.esc(m.title + ' — ' + (m.artist || '')) : '—'}<br>` +
+        `● 歌詞：${L.loading ? '搜尋中…' : lines.length ? (word ? '找到逐字時間軸' : '找到逐句時間軸（逐字時間依字長推算）') : m.title ? '<span style="color:#f59e0b">找不到這首歌的同步歌詞</span>' : '—'}`;
+      const nv = $('#nudv'); if (nv) nv.textContent = `目前 ${(S.lyrics.songOffset || 0) >= 0 ? '+' : ''}${(S.lyrics.songOffset || 0).toFixed(2)} 秒`;
+    }
+  }
+});
+</script>
+</body></html>

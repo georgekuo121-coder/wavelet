@@ -1,0 +1,139 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Wavelet Layer</title>
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}canvas{position:fixed;inset:0;width:100%;height:100%}</style>
+</head>
+<body>
+<canvas id="base"></canvas>
+<canvas id="scene"></canvas>
+<script src="common.js"></script>
+<script src="viz.js"></script>
+<script>
+// Full-display wallpaper layer: Album backdrop, Living wallpaper and Environments (optionally spanning every monitor).
+const base = document.getElementById('base'), scene = document.getElementById('scene');
+const living = { img: null, src: '', fg: null };
+function loadLiving(src) {
+  if (!src || src === living.src) return;
+  living.src = src; const img = new Image();
+  img.onload = () => { living.img = img; living.fg = null; };
+  img.src = src;
+}
+Wv.on('settings', (s) => loadLiving(s.pro.living.enabled && s.pro.living.image));
+function coverFit(g, img, w, h, scale = 1, ox = 0, oy = 0) {
+  const r = Math.max(w / img.width, h / img.height) * scale, iw = img.width * r, ih = img.height * r;
+  g.drawImage(img, (w - iw) / 2 + ox, (h - ih) / 2 + oy, iw, ih);
+}
+// Approximate "cut into layers": the lower part of the picture becomes a foreground plate
+// (feathered mask), the upper part is treated as sky.
+function foreground(w, h) {
+  if (living.fg && living.fg.width === Math.round(w) && living.fg.height === Math.round(h)) return living.fg;
+  const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h);
+  const g = c.getContext('2d'); coverFit(g, living.img, w, h);
+  g.globalCompositeOperation = 'destination-in';
+  const m = g.createLinearGradient(0, h * 0.45, 0, h * 0.72); m.addColorStop(0, 'rgba(0,0,0,0)'); m.addColorStop(1, 'rgba(0,0,0,1)');
+  g.fillStyle = m; g.fillRect(0, 0, w, h);
+  return (living.fg = c);
+}
+let baseT = 0, swayT = 0, driftT = 0;
+function drawBase(t, dt, A, P) {
+  const s = Wv.st.s.pro, { g, w, h } = Wv.fit(base);
+  g.clearRect(0, 0, w, h);
+  if (s.living.enabled && living.img) {
+    const L = s.living; swayT += dt * (L.sway ?? 1);
+    const sway = Math.sin(swayT * 0.15) * 6 * Math.min(3, (L.sway ?? 1));
+    coverFit(g, living.img, w, h, 1.04, sway * 0.4, 0);
+    // sky bloom on every beat
+    g.globalCompositeOperation = 'lighter';
+    const gl = g.createRadialGradient(w * 0.5, h * 0.12, 0, w * 0.5, h * 0.12, Math.max(w, h) * 0.6);
+    gl.addColorStop(0, Viz.alpha(P[2], Math.min(1, (0.12 + A.pulse * 0.35) * (L.bloom ?? 1)))); gl.addColorStop(1, Viz.alpha(P[2], 0));
+    g.fillStyle = gl; g.fillRect(0, 0, w, h * 0.7);
+    g.globalCompositeOperation = 'source-over';
+    // foreground swells on the bass
+    const fg = foreground(w, h), k = 1 + A.bass * 0.035 * (L.swell ?? 1);
+    g.drawImage(fg, (w - w * k) / 2 + sway, h - h * k, w * k, h * k);
+  } else if (s.albumBackdrop.enabled && Wv.st.cover) {
+    const B = s.albumBackdrop; driftT += dt * (B.drift ?? 1);
+    g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+    g.filter = `blur(${B.blur ?? 80}px) saturate(${B.saturation ?? 1.4}) brightness(${B.brightness ?? 0.75})`;
+    coverFit(g, Wv.st.cover, w, h, 1.3 + Math.sin(driftT * 0.04) * 0.08, Math.sin(driftT * 0.05) * w * 0.06, Math.cos(driftT * 0.045) * h * 0.06);
+    g.filter = 'none';
+  }
+}
+/* ---------------- environments ---------------- */
+const env = { p: [], drops: [], shapes: [], mood: 'Float', moodT: 0, wave: [] };
+function pickMood(A) {
+  const sc = Wv.st.s.pro.environment.scene; if (sc !== 'Auto') return sc;
+  if (performance.now() - env.moodT < 8000) return env.mood;
+  env.moodT = performance.now();
+  // calm floats, heavy (bassy, dense) rains, bright & punchy electronic turns to neon
+  env.mood = A.energy < 0.12 ? 'Float' : A.treble > A.bass * 0.8 && A.flux > 0.02 ? 'Neon' : A.bass > 0.45 ? 'Rain' : 'Float';
+  return env.mood;
+}
+function drawScene(dt0, t, A, P) {
+  const { g, w, h } = Wv.fit(scene);
+  g.clearRect(0, 0, w, h);
+  const E = Wv.st.s.pro.environment;
+  if (!E.enabled) return;
+  const dt = dt0 * (E.speed ?? 1), I = E.intensity ?? 1, SZ = E.size ?? 1;
+  scene.style.opacity = E.opacity ?? 1;
+  const mood = pickMood(A);
+  if (mood === 'Float') {
+    const want = Math.round(140 * I);
+    while (env.p.length < want) env.p.push({ x: Math.random() * w, y: Math.random() * h, r: 1 + Math.random() * 4, s: 6 + Math.random() * 18, ph: Math.random() * 6, c: (Math.random() * 3) | 0 });
+    if (env.p.length > want) env.p.length = want;
+    g.globalCompositeOperation = 'lighter';
+    for (const p of env.p) {
+      p.y -= p.s * dt * (0.6 + A.level); p.x += Math.sin(t * 0.4 + p.ph) * 0.3;
+      if (p.y < -10) { p.y = h + 10; p.x = Math.random() * w; }
+      const r = p.r * SZ * (1 + A.bass * 0.8), gr = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 4);
+      gr.addColorStop(0, Viz.alpha(P[p.c], 0.5)); gr.addColorStop(1, Viz.alpha(P[p.c], 0));
+      g.fillStyle = gr; g.fillRect(p.x - r * 4, p.y - r * 4, r * 8, r * 8);
+    }
+    g.globalCompositeOperation = 'source-over';
+  } else if (mood === 'Rain') {
+    const want = (250 + A.bass * 500) * I;
+    while (env.drops.length < want) env.drops.push({ x: Math.random() * w, y: Math.random() * -h, v: 700 + Math.random() * 600, l: (10 + Math.random() * 22) * SZ });
+    g.strokeStyle = Viz.alpha(P[0], 0.55); g.lineWidth = 1.2 * SZ; g.beginPath();
+    for (const d of env.drops) {
+      d.y += d.v * dt * (0.7 + A.level); d.x -= 60 * dt;
+      if (d.y > h) { d.y = -20; d.x = Math.random() * w * 1.1; }
+      g.moveTo(d.x, d.y); g.lineTo(d.x + 2, d.y - d.l);
+    }
+    g.stroke();
+    if (A.beat && Math.random() < 0.15) { g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, 0, w, h); } // distant lightning
+    if (env.drops.length > want + 50) env.drops.length = Math.round(want);
+  } else {
+    // Neon geometry
+    if ((A.beat && Math.random() < Math.min(1, I)) || env.shapes.length < 3 * I) env.shapes.push({ x: Math.random() * w, y: Math.random() * h, r: 10, n: 3 + ((Math.random() * 4) | 0), rot: Math.random() * 6, c: (Math.random() * 3) | 0, a: 1 });
+    g.lineWidth = 2;
+    for (const s of env.shapes) {
+      s.r += dt * (120 + A.bass * 300) * SZ; s.rot += dt * 0.6; s.a -= dt * 0.35;
+      g.lineWidth = 2 * SZ; g.strokeStyle = Viz.alpha(P[s.c], Math.max(0, s.a)); g.shadowColor = P[s.c]; g.shadowBlur = 20;
+      g.beginPath(); for (let i = 0; i <= s.n; i++) { const a = s.rot + (i / s.n) * Math.PI * 2; i ? g.lineTo(s.x + Math.cos(a) * s.r, s.y + Math.sin(a) * s.r) : g.moveTo(s.x + Math.cos(a) * s.r, s.y + Math.sin(a) * s.r); } g.stroke();
+    }
+    g.shadowBlur = 0; env.shapes = env.shapes.filter((s) => s.a > 0);
+    // horizon grid
+    g.strokeStyle = Viz.alpha(P[1], 0.25); g.lineWidth = 1;
+    const hor = h * 0.7, off = (t * 60) % 40;
+    for (let y = 0; y < 14; y++) { const yy = hor + Math.pow(y / 14, 2) * (h - hor) + (off / 40) * ((h - hor) / 14) * (y / 14); g.beginPath(); g.moveTo(0, yy); g.lineTo(w, yy); g.stroke(); }
+    for (let x = -20; x <= 20; x++) { g.beginPath(); g.moveTo(w / 2 + x * 30, hor); g.lineTo(w / 2 + x * w * 0.15, h); g.stroke(); }
+  }
+  // Span wave: travels across the whole canvas once per beat (crosses monitors when spanning)
+  if (Wv.st.s.pro.span) {
+    if (A.beat) env.wave.push({ x: 0, a: 1 });
+    for (const wv of env.wave) {
+      wv.x += dt * w * 1.6; wv.a -= dt * 0.4;
+      const gr = g.createLinearGradient(wv.x - 160, 0, wv.x + 20, 0);
+      gr.addColorStop(0, Viz.alpha(P[1], 0)); gr.addColorStop(1, Viz.alpha(P[1], 0.35 * wv.a));
+      g.fillStyle = gr; g.fillRect(wv.x - 160, 0, 180, h);
+    }
+    env.wave = env.wave.filter((x) => x.x < w + 200 && x.a > 0);
+  }
+}
+Wv.init().then((snap) => loadLiving(snap.settings.pro.living.enabled && snap.settings.pro.living.image));
+Wv.run((dt, t) => {
+  const A = Wv.A, P = Wv.palette();
+  if (t - baseT > 1 / 30) { drawBase(t, Math.min(0.2, t - baseT), A, P); baseT = t; }
+  drawScene(dt, t, A, P);
+});
+</script>
+</body></html>

@@ -1,0 +1,125 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>audio</title></head>
+<body>
+<script>
+// Hidden window: owns the one audio capture and fans analysis frames out through the main process.
+const BINS = 128, WAVE = 256;
+let ctx, analyser, src, stream, timer, current = '';
+let fbuf, wbuf, avgBass = 0, lastBeat = 0, prevSpec = new Float32Array(BINS);
+const out = { f: new Uint8Array(BINS), w: new Uint8Array(WAVE), level: 0, bass: 0, mid: 0, treble: 0, beat: false, flux: 0 };
+
+async function devices() {
+  try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput').map(d => ({ id: d.deviceId, label: d.label || '輸入裝置' })); }
+  catch { return []; }
+}
+async function status(s, extra = {}) { api.sendAudioStatus({ status: s, devices: await devices(), ...extra }); }
+function stop() {
+  if (src) { try { src.disconnect(); } catch {} src = null; }
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+}
+async function start(device) {
+  current = device;
+  stop();
+  if (!ctx) {
+    ctx = new AudioContext();
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.5;
+    fbuf = new Uint8Array(analyser.frequencyBinCount);
+    wbuf = new Uint8Array(analyser.fftSize);
+  }
+  try {
+    if (device === 'auto') {
+      // System loopback (what your speakers play). Never falls back to a microphone.
+      const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      s.getVideoTracks().forEach(t => { t.stop(); s.removeTrack(t); });
+      if (!s.getAudioTracks().length) throw new Error('no loopback track');
+      stream = s;
+    } else {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: device }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    }
+    src = ctx.createMediaStreamSource(stream);
+    src.connect(analyser); // analyser only: never connected to the speakers, never recorded
+    await ctx.resume();
+    api.sendPcm({ r: ctx.sampleRate, d: new Uint8Array(0) }); // tell the iPad stream the real sample rate up front
+    pcmAttach();
+    status(device === 'auto' ? '系統音訊（loopback）' : '輸入裝置', { ok: true });
+  } catch (e) {
+    status(device === 'auto' ? '沒有系統音訊：loopback 無法使用，請在「音訊」選擇其他來源' : '無法開啟此裝置', { ok: false, error: String(e.message || e) });
+  }
+}
+
+/* ---------- raw sound for the iPad screen (only while an iPad has sound turned on) ---------- */
+// An AudioWorklet copies the captured system sound, packs ~40 ms at a time as 16-bit stereo and
+// hands it to the main process, which streams it to the iPad. Nothing is written to disk.
+let pcmNode = null, pcmSink = null, pcmOn = false;
+const WORKLET = `
+class Tap extends AudioWorkletProcessor {
+  constructor() { super(); this.n = 0; this.size = Math.round(sampleRate * 0.04); this.buf = new Int16Array(this.size * 2); }
+  process(inputs) {
+    const ch = inputs[0]; if (!ch || !ch.length) return true;
+    const L = ch[0], R = ch[1] || ch[0];
+    for (let i = 0; i < L.length; i++) {
+      const l = Math.max(-1, Math.min(1, L[i])), r = Math.max(-1, Math.min(1, R[i]));
+      this.buf[this.n * 2] = l * 32767; this.buf[this.n * 2 + 1] = r * 32767;
+      if (++this.n === this.size) { this.port.postMessage(this.buf.buffer, [this.buf.buffer]); this.buf = new Int16Array(this.size * 2); this.n = 0; }
+    }
+    return true;
+  }
+}
+registerProcessor('wv-tap', Tap);`;
+async function pcmAttach() {
+  if (!pcmOn || !ctx || !src) return;
+  try {
+    if (!pcmNode) {
+      await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
+      pcmNode = new AudioWorkletNode(ctx, 'wv-tap', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 2, channelCountMode: 'explicit' });
+      pcmNode.port.onmessage = (e) => { if (pcmOn) api.sendPcm({ r: ctx.sampleRate, d: new Uint8Array(e.data) }); };
+      pcmSink = ctx.createGain(); pcmSink.gain.value = 0; // keeps the worklet running; outputs silence
+      pcmNode.connect(pcmSink).connect(ctx.destination);
+    }
+    try { src.disconnect(pcmNode); } catch {}
+    src.connect(pcmNode);
+  } catch (e) { console.log('pcm tap failed', e); }
+}
+function pcmDetach() { if (pcmNode && src) { try { src.disconnect(pcmNode); } catch {} } }
+api.on('pcm', (d) => {
+  pcmOn = !!d.on;
+  if (d.restart && current === 'auto') start('auto'); // capture mode changed (mute the PC speakers or not)
+  else if (pcmOn) pcmAttach(); else pcmDetach();
+});
+function band(a, b) { let s = 0; for (let i = a; i < b; i++) s += fbuf[i]; return s / (b - a) / 255; }
+function tick() {
+  if (!analyser) return;
+  analyser.getByteFrequencyData(fbuf);
+  analyser.getByteTimeDomainData(wbuf);
+  const n = fbuf.length, maxBin = Math.floor(n * 0.75);
+  let flux = 0, lvl = 0;
+  for (let i = 0; i < BINS; i++) {
+    // Log-spaced bins from ~30 Hz up to ~16 kHz.
+    const a = Math.floor(Math.pow(i / BINS, 2.2) * maxBin) + 1, b = Math.max(a + 1, Math.floor(Math.pow((i + 1) / BINS, 2.2) * maxBin) + 1);
+    let m = 0; for (let j = a; j < b; j++) m = Math.max(m, fbuf[j]);
+    const tilt = 0.75 + 0.6 * (i / BINS);
+    const v = Math.min(255, m * tilt);
+    out.f[i] = v;
+    const nv = v / 255; flux += Math.max(0, nv - prevSpec[i]); prevSpec[i] = nv; lvl += nv;
+  }
+  const step = wbuf.length / WAVE;
+  for (let i = 0; i < WAVE; i++) out.w[i] = wbuf[Math.floor(i * step)];
+  out.level = lvl / BINS;
+  out.bass = band(1, 12); out.mid = band(12, 120); out.treble = band(120, 500);
+  out.flux = flux / BINS;
+  avgBass = avgBass * 0.96 + out.bass * 0.04;
+  const now = performance.now();
+  out.beat = out.bass > 0.25 && out.bass > avgBass * 1.25 && now - lastBeat > 230;
+  if (out.beat) lastBeat = now;
+  api.sendFrame(out);
+}
+function loop(fps) { clearInterval(timer); timer = setInterval(tick, 1000 / fps); }
+api.on('settings', (s) => {
+  if (s.audio.device !== current) start(s.audio.device);
+  loop(Math.max(20, Math.min(60, s.system.fps || 60)));
+});
+navigator.mediaDevices.addEventListener('devicechange', () => { if (current === 'auto') start('auto'); else status('輸入裝置', { ok: true }); });
+</script>
+</body></html>

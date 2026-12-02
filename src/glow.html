@@ -1,0 +1,91 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Wavelet Glow</title>
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden;pointer-events:none}canvas{position:fixed;inset:0;width:100%;height:100%}</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="common.js"></script>
+<script src="viz.js"></script>
+<script>
+// Light along the screen edges (click-through, always on top). Ten styles.
+const GLOW_STYLES = ['Rim', 'Edge','Pulse', 'Corners', 'Bottom', 'Top', 'Sides', 'Rainbow', 'Breathe', 'Spectrum', 'Taskbar'];
+const cv = document.getElementById('c');
+function edge(g, w, h, side, depth, color, a) {
+  let gr;
+  if (side === 'top') { gr = g.createLinearGradient(0, 0, 0, depth); g.fillStyle = gr; }
+  if (side === 'bottom') gr = g.createLinearGradient(0, h, 0, h - depth);
+  if (side === 'left') gr = g.createLinearGradient(0, 0, depth, 0);
+  if (side === 'right') gr = g.createLinearGradient(w, 0, w - depth, 0);
+  gr.addColorStop(0, Viz.alpha(color, a)); gr.addColorStop(1, Viz.alpha(color, 0));
+  g.fillStyle = gr;
+  if (side === 'top') g.fillRect(0, 0, w, depth);
+  if (side === 'bottom') g.fillRect(0, h - depth, w, depth);
+  if (side === 'left') g.fillRect(0, 0, depth, h);
+  if (side === 'right') g.fillRect(w - depth, 0, depth, h);
+}
+// Lumn-style rim light: a continuous band around the screen in two colours (album or hand-picked),
+// either dancing with the beat or holding a steady idle glow.
+let rimRot = 0, rimPulse = 0;
+function drawRim(g, w, h, G, A, dt) {
+  const R = G.rim || {};
+  let c1 = R.primary || '#ff4d8d', c2 = R.secondary || '#7c5cff';
+  if (R.colorMode !== 'manual' && Wv.st.coverPal) { c1 = Wv.st.coverPal[1]; c2 = Wv.st.coverPal[2]; }
+  const music = (R.animation || 'music') === 'music';
+  const ratio = Math.max(0.05, Math.min(0.95, R.ratio ?? 0.6));
+  rimRot += dt * (music ? 0.25 + A.level * 1.2 : 0.06) * (G.speed ?? 1);
+  rimPulse = music ? Math.max(rimPulse * Math.pow(0.02, dt), A.pulse) : 0;
+  const thick = 2 + 10 * (R.thickness ?? 1), spread = 6 + 60 * (R.glow ?? 1) * (G.width ?? 1);
+  const lvl = music ? 0.45 + A.level * 0.9 + rimPulse * 0.5 : 0.75;
+  const cg = g.createConicGradient(rimRot, w / 2, h / 2);
+  // primary takes `ratio` of the ring, secondary the rest, blended at the seams
+  cg.addColorStop(0, c1); cg.addColorStop(ratio * 0.5, c1); cg.addColorStop(ratio * 0.5 + (1 - ratio) * 0.5, c2);
+  cg.addColorStop(Math.min(0.999, ratio + (1 - ratio) * 0.5 + ratio * 0.25), c1); cg.addColorStop(1, c1);
+  const I = G.intensity ?? 1;
+  g.save();
+  g.lineJoin = 'round';
+  // outer glow, then the crisp band on top
+  for (const [lw, blur, a] of [[thick * 2, spread, 0.6], [thick, spread * 0.35, 0.9], [thick * 0.5, 0, 1]]) {
+    g.globalAlpha = Math.min(1, a * lvl * I);
+    g.strokeStyle = cg; g.lineWidth = lw; g.shadowColor = c1; g.shadowBlur = blur;
+    g.beginPath(); g.roundRect(lw / 2, lw / 2, w - lw, h - lw, 14); g.stroke();
+  }
+  g.restore();
+}
+Wv.init();
+let tt = 0;
+Wv.run((dt, t0) => {
+  const G = Wv.st.s.pro.screenGlow, { g, w, h } = Wv.fit(cv), A = Wv.A, P = Wv.palette(), style = G.style;
+  g.clearRect(0, 0, w, h);
+  tt += dt * (G.speed ?? 1); const t = tt;
+  const W = G.width ?? 1, I = G.intensity ?? 1;
+  const d = (30 + A.level * 90) * W, a = Math.min(1, (0.25 + A.level * 0.6) * I);
+  cv.style.opacity = Math.min(1, I);
+  switch (style) {
+    case 'Rim': drawRim(g, w, h, G, A, dt); break;
+    case 'Edge': ['top', 'bottom', 'left', 'right'].forEach((s, i) => edge(g, w, h, s, d, P[i % 3], a)); break;
+    case 'Pulse': ['top', 'bottom', 'left', 'right'].forEach((s, i) => edge(g, w, h, s, (20 + A.pulse * 140) * W, P[1], Math.min(1, (0.15 + A.pulse * 0.7) * I))); break;
+    case 'Corners': [[0, 0], [w, 0], [0, h], [w, h]].forEach(([x, y], i) => { const r = (120 + A.bass * 260) * W, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, Viz.alpha(P[i % 3], a)); gr.addColorStop(1, Viz.alpha(P[i % 3], 0)); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }); break;
+    case 'Bottom': edge(g, w, h, 'bottom', d * 1.5, P[1], a); break;
+    case 'Top': edge(g, w, h, 'top', d * 1.5, P[1], a); break;
+    case 'Sides': edge(g, w, h, 'left', d * 1.4, P[0], a); edge(g, w, h, 'right', d * 1.4, P[2], a); break;
+    case 'Rainbow': { const hue = (t * 40) % 360; ['top', 'right', 'bottom', 'left'].forEach((s, i) => edge(g, w, h, s, d, Wv.hsl(hue + i * 90, 0.9, 0.6), a)); break; }
+    case 'Breathe': { const b = (Math.sin(t * 1.2) + 1) / 2; ['top', 'bottom', 'left', 'right'].forEach((s, i) => edge(g, w, h, s, (40 + b * 60 + A.level * 40) * W, P[i % 3], Math.min(1, (0.15 + b * 0.25 + A.level * 0.3) * I))); break; }
+    case 'Spectrum': {
+      const n = 96, per = (2 * (w + h)) / n;
+      for (let i = 0; i < n; i++) {
+        const v = Viz.band(Wv.A, i < n / 2 ? i : n - i, n / 2), L = (4 + v * 60) * W, pos = i * per; g.fillStyle = P[i % 3]; g.globalAlpha = 0.4 + v * 0.6;
+        if (pos < w) g.fillRect(pos, 0, per * 0.7, L); else if (pos < w + h) g.fillRect(w - L, pos - w, L, per * 0.7);
+        else if (pos < 2 * w + h) g.fillRect(w - (pos - w - h), h - L, per * 0.7, L); else g.fillRect(0, h - (pos - 2 * w - h), L, per * 0.7);
+      }
+      g.globalAlpha = 1; break;
+    }
+    case 'Taskbar': {
+      const n = 120, bw = w / n, tb = 48 * W;
+      g.fillStyle = Viz.alpha(P[1], 0.08 + A.level * 0.1); g.fillRect(0, h - tb, w, tb);
+      for (let i = 0; i < n; i++) { const v = Viz.band(Wv.A, i, n), bh = v * tb; g.fillStyle = P[Math.floor((i / n) * 3)]; g.globalAlpha = 0.75; g.fillRect(i * bw + 1, h - bh, bw - 2, bh); }
+      g.globalAlpha = 1; break;
+    }
+  }
+});
+</script>
+</body></html>
