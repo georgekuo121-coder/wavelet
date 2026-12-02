@@ -108,7 +108,7 @@
 <div id="bg"></div><div id="shade"></div>
 <canvas id="fx"></canvas>
 <iframe id="frame" title="Wavelet"></iframe>
-<div id="top"><button id="snd">🔈 開聲音</button><button id="syncBtn">對時</button><button id="leadBtn">字幕</button><button id="viewBtn">畫面</button><button id="styleBtn">樣式</button><button id="fs">全螢幕</button></div>
+<div id="top"><button id="snd">🔈 開聲音</button><button id="syncBtn">對時</button><button id="leadBtn">字幕</button><button id="pipBtn">子母畫面</button><button id="viewBtn">畫面</button><button id="styleBtn">樣式</button><button id="fs">全螢幕</button></div>
 <div id="menu"><div class="sheet"><div class="hd" id="menuTitle"></div><div class="grid" id="menuGrid"></div></div></div>
 
 <div class="ui" id="vinyl">
@@ -659,6 +659,77 @@ document.addEventListener('visibilitychange', keepAwake); addEventListener('poin
 keepAwake();
 
 try { setView(localStorage.getItem('wv-view') || 'vinyl'); } catch { setView('vinyl'); }
+/* ---------- picture-in-picture lyrics: the lyrics keep floating over other apps ---------- */
+// The lyrics are drawn on a hidden canvas, streamed into a muted <video>, and iPadOS puts that video in its
+// picture-in-picture window, which stays on top while you use other apps. In the background Safari may slow the
+// page down, so drawing runs from a timer (not animation frames), and the Spotify polling keeps going.
+const Pip = (() => {
+  const cv = document.createElement('canvas'); cv.width = 960; cv.height = 540;
+  const g = cv.getContext('2d'), ly = document.createElement('canvas'); ly.width = 960; ly.height = 540 - 92;
+  const lg = ly.getContext('2d');
+  const vid = document.createElement('video');
+  vid.muted = true; vid.playsInline = true; vid.setAttribute('playsinline', ''); vid.setAttribute('muted', ''); vid.setAttribute('autopictureinpicture', '');
+  vid.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none';
+  document.body.appendChild(vid);
+  // stage.js declares Stage as a top-level const, so it is reached by name rather than as window.Stage
+  const stageNow = () => (typeof Stage !== 'undefined' ? Stage : null);
+  let stage = stageNow(), timer = 0, last = performance.now(), loading = null;
+  const supported = !!(HTMLCanvasElement.prototype.captureStream && (document.pictureInPictureEnabled || (vid.webkitSupportsPresentationMode && vid.webkitSupportsPresentationMode('picture-in-picture'))));
+  const loadStage = () => loading || (loading = new Promise((res, rej) => {
+    if (stageNow()) return res(stageNow());
+    const s = document.createElement('script'); s.src = (SOLO ? 'app/' : '/app/') + 'stage.js';
+    s.onload = () => res(stageNow()); s.onerror = rej; document.head.appendChild(s);
+  }));
+  const FONT = '"PingFang TC", "Microsoft JhengHei", "Segoe UI", sans-serif';
+  function draw() {
+    const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+    const W = cv.width, H = cv.height, [ar, ag, ab] = accent;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.fillStyle = '#0b0b10'; g.fillRect(0, 0, W, H);
+    if (coverReady) { // the cover, enlarged and dimmed behind everything
+      g.save(); g.globalAlpha = 0.45; try { g.filter = 'blur(28px)'; } catch {} g.drawImage(coverImg, -W * 0.1, -W * 0.4, W * 1.2, W * 1.2); g.restore(); try { g.filter = 'none'; } catch {}
+    }
+    const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, `rgba(${ar},${ag},${ab},.20)`); gr.addColorStop(1, 'rgba(0,0,0,.6)'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    // header: cover, title, artist
+    if (coverReady) { g.save(); g.beginPath(); g.roundRect(28, 22, 52, 52, 10); g.clip(); g.drawImage(coverImg, 28, 22, 52, 52); g.restore(); }
+    const tx = coverReady ? 96 : 28;
+    g.fillStyle = '#fff'; g.font = `700 24px ${FONT}`; g.textBaseline = 'top'; g.textAlign = 'left'; g.fillText(media.title || 'Wavelet', tx, 24, W - tx - 28);
+    g.fillStyle = 'rgba(255,255,255,.6)'; g.font = `500 18px ${FONT}`; g.fillText(media.artist || '', tx, 54, W - tx - 28);
+    // the lyrics, in the Apple Music-style scrolling view (bigger type: the floating window is small)
+    const L = lyrics.lines || [];
+    if (L.length && stage) {
+      stage.draw('Scroll', lg, ly.width, ly.height,
+        { lyrics: { key: lyrics.key || media.title || 'pip', lines: L }, pos: lyricClock(), demo: false, dt, audio: { pulse: Math.max(0, 1 - (now - beatT) / 260) } },
+        { font: 'PingFang TC', size: 1.45, text: '#ffffff', hl: `rgb(${ar},${ag},${ab})`, sec: '#9a9aa6' });
+      g.drawImage(ly, 0, 92);
+    } else {
+      g.fillStyle = 'rgba(255,255,255,.55)'; g.font = `600 30px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(lyrics.loading ? '正在找歌詞…' : media.title ? '這首歌沒有同步歌詞' : '目前沒有播放中的音樂', W / 2, H / 2 + 30);
+    }
+  }
+  const running = () => !!timer;
+  function run() { if (!timer) { last = performance.now(); timer = setInterval(draw, 33); window.WvPipOn = true; } }
+  function stop() { clearInterval(timer); timer = 0; window.WvPipOn = false; try { vid.pause(); } catch {} $('pipBtn').classList.remove('on'); }
+  const inPip = () => document.pictureInPictureElement === vid || vid.webkitPresentationMode === 'picture-in-picture';
+  vid.addEventListener('leavepictureinpicture', stop);
+  vid.addEventListener('webkitpresentationmodechanged', () => { if (vid.webkitPresentationMode !== 'picture-in-picture') stop(); });
+  function open() { // must stay inside the tap: no awaits before asking for picture-in-picture
+    if (!supported) return toast('這台裝置的瀏覽器不支援子母畫面');
+    if (inPip()) { if (document.exitPictureInPicture) document.exitPictureInPicture().catch(() => {}); else vid.webkitSetPresentationMode('inline'); return; }
+    if (!stage) { loadStage().then((s) => { stage = s; }).catch(() => {}); }
+    draw(); run();
+    if (!vid.srcObject) vid.srcObject = cv.captureStream(30);
+    const p = vid.play(); if (p && p.catch) p.catch(() => {});
+    const fail = (e) => { toast(vid.readyState < 1 ? '準備好了，再點一次「子母畫面」' : '沒辦法開子母畫面：' + ((e && e.message) || e)); };
+    try {
+      if (vid.requestPictureInPicture && document.pictureInPictureEnabled) vid.requestPictureInPicture().then(() => $('pipBtn').classList.add('on')).catch(fail);
+      else { vid.webkitSetPresentationMode('picture-in-picture'); $('pipBtn').classList.add('on'); }
+    } catch (e) { fail(e); }
+  }
+  if (supported) loadStage().then((s) => { stage = s; }).catch(() => {}); else $('pipBtn').style.display = 'none';
+  $('pipBtn').addEventListener('click', (e) => { e.stopPropagation(); open(); });
+  return { open, stop, running, draw, canvas: cv };
+})();
+
 renderMeta(); connect(); requestAnimationFrame(frame);
 </script>
 </body>

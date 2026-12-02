@@ -110,7 +110,7 @@
     } catch {}
   }
   async function poll() {
-    if (busy || document.visibilityState !== 'visible' || Date.now() < waitUntil) return;
+    if (busy || (document.visibilityState !== 'visible' && !window.WvPipOn) || Date.now() < waitUntil) return;
     busy = true;
     try {
       const t0 = Date.now();
