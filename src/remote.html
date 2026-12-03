@@ -606,7 +606,7 @@ function setView(v) {
   document.body.classList.toggle('pc', !!V[3]);
   document.body.classList.toggle('nostyle', view === 'study');
   if (SOLO && SOLO.gate) SOLO.gate();
-  const fr = $('frame'), src = V[3] ? (SOLO ? 'app/' : '/app/') + V[3] : 'about:blank';
+  const fr = $('frame'), src = V[3] ? (SOLO ? 'app/' : '/app/') + V[3] + (window.WV_BUILD ? '?v=' + window.WV_BUILD : '') : 'about:blank';
   if (fr.getAttribute('src') !== src) { Hub.subs = []; fr.setAttribute('src', src); }
   $('viewBtn').textContent = '畫面：' + V[1];
   try { localStorage.setItem('wv-view', view); } catch {}
@@ -682,7 +682,7 @@ const Pip = (() => {
   const supported = !!(HTMLCanvasElement.prototype.captureStream && (document.pictureInPictureEnabled || (vid.webkitSupportsPresentationMode && vid.webkitSupportsPresentationMode('picture-in-picture'))));
   const loadStage = () => loading || (loading = new Promise((res, rej) => {
     if (stageNow()) return res(stageNow());
-    const s = document.createElement('script'); s.src = (SOLO ? 'app/' : '/app/') + 'stage.js';
+    const s = document.createElement('script'); s.src = (SOLO ? 'app/' : '/app/') + 'stage.js' + (window.WV_BUILD ? '?v=' + window.WV_BUILD : '');
     s.onload = () => res(stageNow()); s.onerror = rej; document.head.appendChild(s);
   }));
   const FONT = '"PingFang TC", "Microsoft JhengHei", "Segoe UI", sans-serif';
