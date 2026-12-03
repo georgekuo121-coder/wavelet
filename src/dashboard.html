@@ -164,7 +164,7 @@ const RENDER = {
   },
   study() {
     return [card('讀書模式', row('開啟', btn('打開讀書模式 (Ctrl+Alt+S)', () => api.cmd('study'), 'pri')),
-      html('<div class="note">沒放音樂：窗外會依時間變白天、黃昏、夜晚，可以開雨聲、白噪音或內建的 Lofi 節拍（全部即時合成，不用下載）。<br>有放音樂：主角戴上耳機跟著點頭，燈串和收音機跟著節奏，牆上的畫變成專輯封面，上方顯示歌詞。<br>番茄鐘 25/5、50/10、15/3 可切換。點貓、檯燈、杯子、收音機、窗戶、時鐘、植物都有反應。<br><kbd>Space</kbd> 番茄鐘 · <kbd>F</kbd> 全螢幕 · <kbd>R</kbd> 雨 · <kbd>L</kbd> 檯燈 · <kbd>M</kbd> 播放/暫停</div>'))];
+      html('<div class="note">沒放音樂：窗外會依時間變白天、黃昏、夜晚，可以開雨聲、白噪音或內建的 Lofi 節拍（全部即時合成，不用下載）。<br>有放音樂：貓咪戴上耳機跟著點頭，燈串和收音機跟著節奏，牆上的畫變成專輯封面，上方顯示歌詞。<br>番茄鐘 25/5、50/10、15/3 可切換。主角是桌上的貓：會坐著看你、看窗外、洗臉、打哈欠、睡覺，點牠會呼嚕。檯燈、杯子、收音機、窗戶、時鐘、植物點了也有反應。<br><kbd>Space</kbd> 番茄鐘 · <kbd>F</kbd> 全螢幕 · <kbd>R</kbd> 雨 · <kbd>L</kbd> 檯燈 · <kbd>M</kbd> 播放/暫停</div>'))];
   },
   full() {
     return [card('全螢幕播放', select('視覺化', 'full.style', Viz.ALL), select('配色', 'full.colors', [['album', '專輯封面配色'], ...Object.keys(Wv.THEMES)]),

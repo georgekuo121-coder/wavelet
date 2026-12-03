@@ -61,8 +61,8 @@
 <script src="common.js"></script>
 <script>
 /* Study room: an original cozy desk scene that works with or without music.
-   Without music it is a calm room (rain, lamp, a sleeping cat, a student writing) with a pomodoro timer and
-   made-on-the-spot ambient sound; with music the student puts on headphones and nods along, the fairy lights
+   Without music it is a calm room (rain, a lamp, and a cat who sits, naps and washes its face) with a pomodoro timer and
+   made-on-the-spot ambient sound; with music the cat puts on headphones and nods along, the fairy lights
    and the radio follow the beat, the album cover hangs on the wall and the lyrics float at the top. */
 const $ = (id) => document.getElementById(id);
 const VW = 1600, VH = 900;
@@ -254,22 +254,28 @@ const targetHour = () => { const m = TOD_MODES.find((x) => x[0] === prefs.tod) |
 const st = {
   hour: targetHour(), rain: prefs.rain ? 1 : 0, lamp: prefs.lamp ? 1 : 0, music: 0, hp: 0, pulse: 0, lastNote: 0,
   cat: 0, catUntil: 0, plantKick: 0, mugT: performance.now(), shoot: null, notes: [], zs: [], hearts: [], lastZ: 0,
-  act: 'write', actUntil: 0, side: 1, pose: { hx: 0, hy: 10, rot: 0, up: 0, write: 1 }, scribble: 0,
+
 };
 let cover = null, coverSrc = '';
 function accent() { const p = Wv.st.coverPal; return p ? p[1] : '#ffb36b'; }
 
-/* the student's little routine: write, look out of the window, stretch now and then */
-function think(now) {
-  if (now < st.actUntil) return;
-  const brk = prefs.mode === 'break' && prefs.run, r = Math.random();
-  const prev = st.act;
-  st.act = prev === 'stretch' ? 'look' : brk ? (r < 0.55 ? 'relax' : 'look') : r < 0.66 ? 'write' : r < 0.94 ? 'look' : 'stretch';
-  st.side = Math.random() < 0.5 ? -1 : 1;
-  const D = { write: [8, 16], look: [3, 6], stretch: [3, 3], relax: [6, 10] }[st.act];
-  st.actUntil = now + (D[0] + Math.random() * (D[1] - D[0])) * 1000;
+/* the cat's little routine: sit, look out of the window, wash its face, yawn, nap */
+const HX = 820, HY = 648; // where the cat sits on the desk
+const hero = { act: 'sit', start: 0, until: 0, side: 1, sleep: 0, groom: 0, look: 0, happy: 0, happyUntil: 0, blinkAt: 0, blinkT: -1e9 };
+function heroDo(a, sec) { hero.act = a; hero.start = performance.now(); hero.until = hero.start + sec * 1000; hero.side = Math.random() < 0.5 ? -1 : 1; }
+function heroThink(now) {
+  const playing = st.music > 0.5 || Snd.lofiOn();
+  if (playing && hero.act === 'sleep') hero.until = 0; // music wakes it up
+  if (now < hero.until) return;
+  const brk = prefs.mode === 'break' && prefs.run, late = st.hour >= 22.5 || st.hour < 6, r = Math.random();
+  let a;
+  if (hero.act === 'sleep' && !playing) a = r < 0.4 ? 'sleep' : 'yawn';
+  else if (playing) a = r < 0.55 ? 'sit' : r < 0.85 ? 'look' : 'groom';
+  else if (brk) a = r < 0.3 ? 'groom' : r < 0.55 ? 'yawn' : r < 0.8 ? 'look' : 'sit';
+  else a = r < (late ? 0.35 : 0.14) ? 'sleep' : r < 0.5 ? 'sit' : r < 0.72 ? 'look' : r < 0.9 ? 'groom' : 'yawn';
+  const D = { sit: [6, 12], look: [3, 6], groom: [4, 7], yawn: [2.4, 2.4], sleep: [25, 50] }[a];
+  heroDo(a, D[0] + Math.random() * (D[1] - D[0]));
 }
-function doAct(a, sec) { st.act = a; st.actUntil = performance.now() + sec * 1000; }
 
 /* ---------- drawing: sky through the window ---------- */
 function drawWindow(c, t, T) {
@@ -442,28 +448,111 @@ function drawLamp(c) {
   c.fillStyle = st.lamp > 0.5 ? '#fff4d6' : '#8c8478'; c.beginPath(); c.ellipse(0, 32, 44, 7, 0, 0, 7); c.fill();
   c.restore();
 }
-function drawCat(c, t) {
-  const bx = 525, by = 640, br = 1 + 0.03 * Math.sin(t * 1.6), aw = st.cat, flick = st.music * st.pulse;
-  c.fillStyle = '#8f6fa3'; c.beginPath(); c.ellipse(bx, by - 4, 86, 16, 0, 0, 7); c.fill(); // cushion
-  c.fillStyle = '#a585b8'; c.beginPath(); c.ellipse(bx, by - 8, 80, 11, 0, 0, 7); c.fill();
-  const col = '#d8925a', dark = '#b06c3a';
-  // tail curling round the front
-  const tip = Math.sin(t * 0.9) * 0.25 + aw * Math.sin(t * 7) * 0.5 + flick * 0.5;
+const CATC = '#d8925a', CATD = '#b06c3a', CATL = '#f3d2ae';
+function drawLoaf(c, t) { // asleep: curled up in a loaf, tail round the front
+  const bx = 525, by = 640, br = 1 + 0.03 * Math.sin(t * 1.6), col = CATC, dark = CATD;
+  c.save(); c.translate(HX, HY); c.scale(1.5, 1.5); c.translate(-bx, -by);
+  const tip = Math.sin(t * 0.9) * 0.25;
   c.strokeStyle = col; c.lineWidth = 15; c.lineCap = 'round'; c.beginPath(); c.moveTo(bx + 58, by - 20);
   c.quadraticCurveTo(bx + 60, by - 2, bx + 10, by - 4); c.quadraticCurveTo(bx - 30, by - 4 - tip * 14, bx - 46, by - 12 - tip * 22); c.stroke();
   c.fillStyle = col; c.beginPath(); c.ellipse(bx + 8, by - 30 * br, 62, 30 * br, 0, Math.PI, 0); c.lineTo(bx + 70, by - 12); c.lineTo(bx - 54, by - 12); c.fill();
   c.strokeStyle = dark; c.lineWidth = 5; for (const k of [-0.3, 0, 0.3]) { c.beginPath(); c.arc(bx + 8 + k * 80, by - 34 * br, 18, Math.PI * 1.15, Math.PI * 1.55); c.stroke(); }
-  // head, lifting when awake
-  const hx = bx - 44, hy = by - 26 - aw * 16;
+  const hx = bx - 44, hy = by - 26;
   c.fillStyle = col; c.beginPath(); c.arc(hx, hy, 24, 0, 7); c.fill();
-  for (const s of [-1, 1]) { c.beginPath(); c.moveTo(hx + s * 8, hy - 18); c.lineTo(hx + s * 22, hy - 30 - aw * 6); c.lineTo(hx + s * 22, hy - 10); c.closePath(); c.fill(); }
-  c.fillStyle = '#f0b7a0'; for (const s of [-1, 1]) { c.beginPath(); c.moveTo(hx + s * 12, hy - 17); c.lineTo(hx + s * 19, hy - 24 - aw * 5); c.lineTo(hx + s * 19, hy - 13); c.fill(); }
+  for (const s of [-1, 1]) { c.beginPath(); c.moveTo(hx + s * 8, hy - 18); c.lineTo(hx + s * 22, hy - 30); c.lineTo(hx + s * 22, hy - 10); c.closePath(); c.fill(); }
+  c.fillStyle = '#f0b7a0'; for (const s of [-1, 1]) { c.beginPath(); c.moveTo(hx + s * 12, hy - 17); c.lineTo(hx + s * 19, hy - 24); c.lineTo(hx + s * 19, hy - 13); c.fill(); }
   c.fillStyle = dark; c.fillRect(hx - 2, hy - 23, 4, 9);
-  c.strokeStyle = '#3a2418'; c.lineWidth = 2;
-  if (aw > 0.4) { c.fillStyle = '#3a2418'; for (const s of [-1, 1]) { c.beginPath(); c.ellipse(hx + s * 9, hy - 2, 3, 4.5, 0, 0, 7); c.fill(); } }
-  else for (const s of [-1, 1]) { c.beginPath(); c.arc(hx + s * 9, hy - 3, 4, 0.2, Math.PI - 0.2); c.stroke(); }
+  c.strokeStyle = '#3a2418'; c.lineWidth = 2; for (const s of [-1, 1]) { c.beginPath(); c.arc(hx + s * 9, hy - 3, 4, 0.2, Math.PI - 0.2); c.stroke(); }
   c.fillStyle = '#e88a8a'; c.beginPath(); c.moveTo(hx - 3, hy + 5); c.lineTo(hx + 3, hy + 5); c.lineTo(hx, hy + 8); c.fill();
   c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = 1; for (const s of [-1, 1]) for (const k of [-1, 1]) { c.beginPath(); c.moveTo(hx + s * 8, hy + 7); c.lineTo(hx + s * 26, hy + 5 + k * 4); c.stroke(); }
+  c.restore();
+}
+function drawSitting(c, t, P) { // awake: sitting up, facing you
+  const cx = HX, by = HY - 8, col = CATC, dark = CATD, light = CATL, br = 1 + Math.sin(t * 1.8) * 0.012;
+  // tail swishing behind, flicking on the beat
+  const sw = Math.sin(t * 1.3) * 0.5 + P.flick * 0.9 + P.look * 0.3;
+  const tx = cx + 128 + sw * 30, ty = by - 120 - sw * 6;
+  c.strokeStyle = col; c.lineWidth = 22; c.lineCap = 'round'; c.lineJoin = 'round';
+  c.beginPath(); c.moveTo(cx + 60, by - 6); c.bezierCurveTo(cx + 150, by - 4, cx + 150 + sw * 10, by - 70, tx, ty); c.stroke();
+  c.fillStyle = dark; c.beginPath(); c.arc(tx, ty, 11, 0, 7); c.fill();
+  // body, stripes, white chest
+  c.fillStyle = col; c.beginPath(); c.moveTo(cx - 98, by + 4);
+  c.bezierCurveTo(cx - 112, by - 70, cx - 78, by - 150 * br, cx, by - 152 * br); c.bezierCurveTo(cx + 78, by - 150 * br, cx + 112, by - 70, cx + 98, by + 4); c.closePath(); c.fill();
+  c.strokeStyle = dark; c.lineWidth = 7; c.lineCap = 'round';
+  for (const sd of [-1, 1]) for (const k of [0, 1, 2]) { const y = by - 30 - k * 30; c.beginPath(); c.moveTo(cx + sd * (96 - k * 5), y); c.quadraticCurveTo(cx + sd * (80 - k * 4), y - 8, cx + sd * (70 - k * 3), y + 2); c.stroke(); }
+  c.fillStyle = light; c.beginPath(); c.ellipse(cx, by - 74, 42, 62, 0, 0, 7); c.fill();
+  // head
+  const hx = cx + P.look * 12, hy = by - 196 + P.nod + Math.sin(t * 1.8) * 1.5, rot = P.look * 0.12 + Math.sin(t * 0.7) * 0.02 + P.groom * 0.1;
+  c.save(); c.translate(hx, hy); c.rotate(rot);
+  const twitch = Math.max(0, Math.sin(t * 0.9) - 0.94) * 60 + P.flick * 6;
+  for (const sd of [-1, 1]) {
+    const tip = sd > 0 ? twitch : 0;
+    c.fillStyle = col; c.beginPath(); c.moveTo(sd * 22, -50); c.lineTo(sd * (62 + tip), -104 + tip * 0.5); c.lineTo(sd * 72, -22); c.closePath(); c.fill();
+    c.fillStyle = '#f0b7a0'; c.beginPath(); c.moveTo(sd * 34, -46); c.lineTo(sd * (58 + tip * 0.8), -88 + tip * 0.4); c.lineTo(sd * 62, -32); c.closePath(); c.fill();
+  }
+  c.fillStyle = col; c.beginPath(); c.ellipse(0, 0, 76, 62, 0, 0, 7); c.fill();
+  for (const sd of [-1, 1]) { c.beginPath(); c.ellipse(sd * 50, 24, 36, 26, sd * 0.3, 0, 7); c.fill(); }
+  c.strokeStyle = dark; c.lineWidth = 6; for (const x of [-16, 0, 16]) { c.beginPath(); c.moveTo(x, -58); c.lineTo(x * 0.8, -38 + Math.abs(x) * 0.4); c.stroke(); }
+  c.lineWidth = 4; for (const sd of [-1, 1]) for (const k of [0, 1]) { c.beginPath(); c.moveTo(sd * 80, 6 + k * 14); c.lineTo(sd * 62, 8 + k * 12); c.stroke(); }
+  c.fillStyle = light; for (const sd of [-1, 1]) { c.beginPath(); c.ellipse(sd * 15, 28, 21, 16, 0, 0, 7); c.fill(); }
+  c.beginPath(); c.ellipse(0, 40, 17, 11, 0, 0, 7); c.fill();
+  // eyes: open, blinking, closed while washing, happy ^ ^ when petted
+  for (const sd of [-1, 1]) {
+    const ex = sd * 30, ey = -4, o = P.open;
+    c.strokeStyle = '#3a2418'; c.lineWidth = 3.5; c.lineCap = 'round';
+    if (P.happy > 0.5) { c.beginPath(); c.arc(ex, ey + 8, 11, Math.PI * 1.15, Math.PI * 1.85); c.stroke(); }
+    else if (o < 0.18) { c.beginPath(); c.arc(ex, ey - 4, 11, 0.3, Math.PI - 0.3); c.stroke(); }
+    else {
+      c.fillStyle = '#c9d36a'; c.beginPath(); c.ellipse(ex, ey, 14, 16 * o, 0, 0, 7); c.fill();
+      c.fillStyle = '#1c140f'; c.beginPath(); c.ellipse(ex + P.look * 5, ey, 5 + P.music * 2, 13 * o, 0, 0, 7); c.fill();
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(ex - 4 + P.look * 4, ey - 6 * o, 3.5, 0, 7); c.fill();
+      c.strokeStyle = dark; c.lineWidth = 2.5; c.beginPath(); c.ellipse(ex, ey, 14, 16 * o, 0, 0, 7); c.stroke();
+    }
+  }
+  if (P.happy > 0.02) { c.fillStyle = `rgba(255,130,150,${0.45 * P.happy})`; for (const sd of [-1, 1]) { c.beginPath(); c.ellipse(sd * 48, 20, 12, 7, 0, 0, 7); c.fill(); } }
+  c.fillStyle = '#e88a8a'; c.beginPath(); c.moveTo(-8, 15); c.lineTo(8, 15); c.lineTo(0, 23); c.closePath(); c.fill();
+  if (P.yawn > 0.05) {
+    c.fillStyle = '#5a2a2a'; c.beginPath(); c.ellipse(0, 38, 3 + 12 * P.yawn, 18 * P.yawn, 0, 0, 7); c.fill();
+    c.fillStyle = '#e88a9a'; c.beginPath(); c.ellipse(0, 38 + 10 * P.yawn, 8 * P.yawn, 6 * P.yawn, 0, 0, 7); c.fill();
+  } else {
+    c.strokeStyle = '#3a2418'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(0, 23); c.quadraticCurveTo(-2, 31, -10, 31); c.moveTo(0, 23); c.quadraticCurveTo(2, 31, 10, 31); c.stroke();
+    if (P.groom > 0.3) { c.fillStyle = '#e88a9a'; c.beginPath(); c.ellipse(-4, 34, 5, 6 * Math.abs(Math.sin(t * 9)) * P.groom, 0, 0, 7); c.fill(); }
+  }
+  c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 1.5; for (const sd of [-1, 1]) for (const k of [-1, 0, 1]) { c.beginPath(); c.moveTo(sd * 30, 30 + k * 4); c.lineTo(sd * 94, 22 + k * 11); c.stroke(); }
+  if (st.hp > 0.02) { // headphones when there's music
+    c.globalAlpha *= st.hp; c.strokeStyle = '#2b2b33'; c.lineWidth = 11; c.beginPath(); c.arc(0, 6, 82, Math.PI * 1.13, Math.PI * 1.87); c.stroke();
+    c.fillStyle = accent(); for (const sd of [-1, 1]) { rr(c, sd > 0 ? 66 : -90, -12, 24, 50, 10); c.fill(); }
+    c.fillStyle = '#2b2b33'; for (const sd of [-1, 1]) { rr(c, sd > 0 ? 62 : -72, -6, 10, 38, 4); c.fill(); }
+  }
+  c.restore();
+  // front legs; one comes up to wash the face
+  for (const sd of [-1, 1]) {
+    const up = sd < 0 ? P.groom : 0, lick = Math.sin(t * 9) * 5 * up;
+    const px = lerp(cx + sd * 28, cx - 14 + P.look * 12, up), py = lerp(by - 2, by - 168 + lick, up);
+    c.strokeStyle = col; c.lineWidth = 32; c.lineCap = 'round'; c.beginPath(); c.moveTo(cx + sd * 30, by - 92); c.lineTo(px, py - 8); c.stroke();
+    c.fillStyle = light; c.beginPath(); c.ellipse(px, py, 19, 11, -up * 0.8, 0, 7); c.fill();
+    c.strokeStyle = 'rgba(150,100,70,.5)'; c.lineWidth = 1.5; for (const k of [-6, 0, 6]) { c.beginPath(); c.moveTo(px + k, py - 2); c.lineTo(px + k, py + 6); c.stroke(); }
+  }
+}
+function drawHero(c, t, dt) {
+  const now = performance.now(), ez = (cur, to, sp) => cur + (to - cur) * (1 - Math.exp(-dt * sp));
+  hero.sleep = ez(hero.sleep, hero.act === 'sleep' ? 1 : 0, 2.2);
+  hero.groom = ez(hero.groom, hero.act === 'groom' ? 1 : 0, 4);
+  hero.look = ez(hero.look, hero.act === 'look' ? hero.side : 0, 3);
+  hero.happy = ez(hero.happy, now < hero.happyUntil ? 1 : 0, 6);
+  if (now > hero.blinkAt) { hero.blinkAt = now + 2500 + Math.random() * 4000; hero.blinkT = now; }
+  const blink = clamp(1 - Math.abs(now - hero.blinkT - 90) / 90);
+  const yawn = hero.act === 'yawn' ? Math.sin(Math.PI * clamp((now - hero.start) / (hero.until - hero.start))) : 0;
+  const beat = st.pulse * Math.max(st.music, Snd.lofiOn() ? 0.8 : 0);
+  const P = { open: (1 - blink) * (1 - yawn * 0.85) * (1 - hero.groom), look: hero.look, groom: hero.groom, yawn, happy: hero.happy,
+    nod: beat * 8 + yawn * -6, flick: beat, music: st.music };
+  c.fillStyle = 'rgba(0,0,0,.18)'; c.beginPath(); c.ellipse(HX, HY + 4, 138, 16, 0, 0, 7); c.fill();
+  c.fillStyle = '#8f6fa3'; c.beginPath(); c.ellipse(HX, HY - 4, 132, 20, 0, 0, 7); c.fill(); // cushion
+  c.fillStyle = '#a585b8'; c.beginPath(); c.ellipse(HX, HY - 9, 124, 13, 0, 0, 7); c.fill();
+  const sl = hero.sleep;
+  if (sl < 0.98) { c.globalAlpha = 1 - sl; drawSitting(c, t, P); }
+  if (sl > 0.02) { c.globalAlpha = sl; drawLoaf(c, t); }
+  c.globalAlpha = 1;
 }
 function drawMug(c) {
   c.strokeStyle = '#efe3cf'; c.lineWidth = 8; c.beginPath(); c.arc(1072, 614, 14, -Math.PI / 2, Math.PI / 2); c.stroke();
@@ -508,67 +597,15 @@ function drawPlant(c, t) {
   c.fillStyle = '#cf7a52'; c.fillRect(1400, 594, 80, 10);
 }
 function drawNotebook(c) {
+  c.save(); c.translate(-270, 0);
   c.fillStyle = 'rgba(0,0,0,.18)'; c.beginPath(); c.moveTo(676, 620); c.lineTo(944, 620); c.lineTo(966, 660); c.lineTo(656, 660); c.fill();
   c.fillStyle = '#f4efe4'; c.beginPath(); c.moveTo(686, 610); c.lineTo(932, 610); c.lineTo(954, 652); c.lineTo(664, 652); c.closePath(); c.fill();
   c.strokeStyle = 'rgba(110,140,180,.35)'; c.lineWidth = 1;
   for (let i = 1; i < 5; i++) { const y = 610 + i * 8.4, k = i / 5; c.beginPath(); c.moveTo(lerp(686, 664, k) + 6, y); c.lineTo(lerp(932, 954, k) - 6, y); c.stroke(); }
-  c.strokeStyle = 'rgba(40,40,60,.55)'; c.lineWidth = 1.2; // the scribbles grow while they write
-  const n = Math.floor(st.scribble) % 40;
+  c.strokeStyle = 'rgba(40,40,60,.55)'; c.lineWidth = 1.2; 
+  const n = 26;
   for (let i = 0; i < n; i++) { const row = Math.floor(i / 10), col = i % 10, y = 616 + row * 8.4, x = 900 + col * 4.4 - row * 2; if (x > 948) continue; c.beginPath(); c.moveTo(x, y + 2); c.lineTo(x + 3, y - 1); c.stroke(); }
   c.fillStyle = '#c96f4a'; c.save(); c.translate(946, 642); c.rotate(-0.4); c.fillRect(0, -2, 46, 4); c.fillStyle = '#f2d3a6'; c.fillRect(46, -2, 6, 4); c.restore();
-}
-function drawPerson(c, t, dt) {
-  const P = st.pose, cx = 800, A = Wv.A;
-  const tgt = { write: { hx: 0, hy: 10, rot: 0, up: 0, write: 1 }, look: { hx: st.side * 8, hy: -6, rot: st.side * 0.07, up: 0, write: 0 },
-    stretch: { hx: 0, hy: -14, rot: 0, up: 1, write: 0 }, relax: { hx: Math.sin(t * 0.5) * 6, hy: -10, rot: Math.sin(t * 0.5) * 0.05, up: 0, write: 0 } }[st.act];
-  const k = 1 - Math.exp(-dt * 3);
-  for (const key in tgt) P[key] += (tgt[key] - P[key]) * (key === 'up' ? 1 - Math.exp(-dt * 2.2) : k);
-  if (P.write > 0.6) st.scribble += dt * 1.6;
-  const nod = st.pulse * 7 * Math.max(st.music, Snd.lofiOn() ? 0.8 : 0), sway = Math.sin(t * 2.2) * 0.03 * st.music;
-  const hx = P.hx + Math.sin(t * 1.3) * 1.2, hy = P.hy + nod + Math.sin(t * 1.6) * 1.2, rot = P.rot + sway;
-  // arms first, so the body covers the shoulders
-  c.lineCap = 'round'; c.lineJoin = 'round';
-  for (const s of [-1, 1]) {
-    const wr = s > 0 ? P.write : 0, wx = (Math.sin(t * 8) * 3 + Math.sin(t * 2.1) * 4) * wr, wy = Math.sin(t * 11) * 1.5 * wr;
-    const sh = [cx + s * 94, 566], el = [lerp(cx + s * 150, cx + s * 104, P.up) + wx, lerp(640, 418, P.up) + wy], hd = [lerp(cx + s * 44, cx + s * 16, P.up), lerp(626, 350, P.up)];
-    c.strokeStyle = HOOD_D; c.lineWidth = 44; c.beginPath(); c.moveTo(sh[0], sh[1]); c.lineTo(el[0], el[1]); c.lineTo(hd[0], hd[1]); c.stroke();
-    if (P.up > 0.25) { c.fillStyle = SKIN; c.beginPath(); c.arc(hd[0], hd[1] - 14, 15, 0, 7); c.fill(); }
-  }
-  // body in a hoodie
-  let gr = c.createLinearGradient(cx - 120, 0, cx + 120, 0); gr.addColorStop(0, HOOD_D); gr.addColorStop(0.35, HOOD); gr.addColorStop(0.7, HOOD); gr.addColorStop(1, HOOD_D);
-  c.fillStyle = gr; c.beginPath(); c.moveTo(cx - 128, vB + 20); c.lineTo(cx - 124, 640);
-  c.bezierCurveTo(cx - 122, 584, cx - 112, 554, cx - 72, 544); c.quadraticCurveTo(cx, 530, cx + 72, 544);
-  c.bezierCurveTo(cx + 112, 554, cx + 122, 584, cx + 124, 640); c.lineTo(cx + 128, vB + 20); c.closePath(); c.fill();
-  c.strokeStyle = 'rgba(20,35,60,.35)'; c.lineWidth = 2; c.beginPath(); c.moveTo(cx, 560); c.lineTo(cx + 2, 700); c.stroke();
-  c.fillStyle = HOOD_D; c.beginPath(); c.ellipse(cx, 540, 76, 25, 0, 0, 7); c.fill();
-  c.fillStyle = '#3a5170'; c.beginPath(); c.ellipse(cx, 534, 58, 14, 0, 0, 7); c.fill();
-  // chair back
-  c.fillStyle = '#3a2925'; rr(c, cx - 136, 722, 272, vB - 722 + 40, 44); c.fill();
-  c.fillStyle = 'rgba(255,255,255,.06)'; rr(c, cx - 120, 734, 240, 10, 5); c.fill();
-  // head: a boy seen from behind, short messy hair and a bit of neck; headphones when there's music
-  c.save(); c.translate(cx + hx, 470 + hy); c.rotate(rot);
-  let ng = c.createLinearGradient(-22, 0, 22, 0); ng.addColorStop(0, '#c98f72'); ng.addColorStop(0.5, SKIN); ng.addColorStop(1, '#c98f72');
-  c.fillStyle = ng; c.fillRect(-22, 20, 44, 46); // neck
-  c.fillStyle = 'rgba(60,30,20,.22)'; c.fillRect(-22, 20, 44, 12);
-  for (const s of [-1, 1]) { c.fillStyle = SKIN; c.beginPath(); c.ellipse(s * 59, 6, 11, 15, 0, 0, 7); c.fill(); c.fillStyle = 'rgba(160,90,70,.35)'; c.beginPath(); c.ellipse(s * 59, 6, 5, 9, 0, 0, 7); c.fill(); }
-  c.fillStyle = HAIR; c.beginPath(); c.arc(0, -8, 60, Math.PI * 0.92, Math.PI * 2.08);
-  // short tapered nape with a few uneven ends
-  c.lineTo(50, 14); c.lineTo(36, 26); c.lineTo(24, 22); c.lineTo(12, 32); c.lineTo(0, 26); c.lineTo(-12, 33); c.lineTo(-24, 22); c.lineTo(-38, 27); c.lineTo(-50, 14); c.closePath(); c.fill();
-  // messy tufts sticking up at the crown
-  for (const [x, y, a, l] of [[-30, -58, -0.7, 15], [-10, -65, -0.3, 17], [12, -65, 0.25, 16], [32, -56, 0.7, 13]]) {
-    c.beginPath(); c.moveTo(x - 9, y + 8); c.lineTo(x + Math.sin(a) * l, y - Math.cos(a) * l); c.lineTo(x + 9, y + 8); c.closePath(); c.fill();
-  }
-  c.strokeStyle = 'rgba(255,255,255,.09)'; c.lineWidth = 8; c.beginPath(); c.arc(0, -8, 42, -2.5, -1.4); c.stroke();
-  c.strokeStyle = 'rgba(0,0,0,.28)'; c.lineWidth = 2; // a swirl at the crown and strands down the back
-  c.beginPath(); c.arc(6, -30, 9, 0.5, 5); c.stroke();
-  for (const a of [-0.55, -0.2, 0.2, 0.55]) { c.beginPath(); c.moveTo(a * 30 + 6, -28); c.quadraticCurveTo(a * 66, -4, a * 52, 20); c.stroke(); }
-  if (st.hp > 0.02) {
-    const ac = accent(); c.globalAlpha = st.hp;
-    c.strokeStyle = '#2b2b33'; c.lineWidth = 11; c.beginPath(); c.arc(0, -2, 70, Math.PI * 1.02, Math.PI * 1.98); c.stroke();
-    c.fillStyle = ac; for (const s of [-1, 1]) { rr(c, s > 0 ? 54 : -78, -14, 24, 48, 10); c.fill(); }
-    c.fillStyle = '#2b2b33'; for (const s of [-1, 1]) { rr(c, s > 0 ? 50 : -60, -8, 10, 36, 4); c.fill(); }
-    c.globalAlpha = 1;
-  }
   c.restore();
 }
 
@@ -616,13 +653,13 @@ function drawParticles(t, dt) {
     st.lastNote = now; st.notes.push({ x: RADIO.x + 50, y: RADIO.y + 20, vx: -14 + Math.random() * 40, life: 0, ch: '♪♫♬'[Math.floor(Math.random() * 3)], r: Math.random() - 0.5 });
   }
   // little z's while the cat sleeps
-  if (st.cat < 0.1 && now - st.lastZ > 2600) { st.lastZ = now; st.zs.push({ x: 470, y: 590, life: 0 }); }
+  if (hero.sleep > 0.6 && now - st.lastZ > 2600) { st.lastZ = now; st.zs.push({ x: HX - 70, y: HY - 80, life: 0 }); }
   g.textAlign = 'center'; g.textBaseline = 'middle';
   const ac = accent();
   st.notes = st.notes.filter((n) => (n.life += dt) < 3);
   for (const n of st.notes) { const k = n.life / 3; g.globalAlpha = Math.sin(k * Math.PI) * 0.9; g.fillStyle = ac; g.font = `700 ${22 + k * 10}px sans-serif`; g.save(); g.translate(n.x + n.vx * n.life + Math.sin(n.life * 3) * 10, n.y - n.life * 46); g.rotate(n.r * 0.6); g.fillText(n.ch, 0, 0); g.restore(); }
   st.zs = st.zs.filter((z) => (z.life += dt) < 3.2);
-  for (const z of st.zs) { const k = z.life / 3.2; g.globalAlpha = Math.sin(k * Math.PI) * 0.7; g.fillStyle = '#fff'; g.font = `700 ${12 + k * 12}px "Segoe UI",sans-serif`; g.fillText('z', z.x + k * 30 + Math.sin(z.life * 2) * 5, z.y - k * 60); }
+  for (const z of st.zs) { const k = z.life / 3.2; g.globalAlpha = Math.sin(k * Math.PI) * 0.7; g.fillStyle = '#fff'; g.font = `700 ${12 + k * 12}px "Segoe UI",sans-serif`; g.fillText('z', z.x - k * 30 + Math.sin(z.life * 2) * 5, z.y - k * 60); }
   st.hearts = st.hearts.filter((h) => (h.life += dt) < 2);
   for (const h of st.hearts) { const k = h.life / 2; g.globalAlpha = 1 - k; g.fillStyle = '#ff7f9a'; g.font = `${18 + k * 8}px sans-serif`; g.fillText('♥', h.x + h.vx * k * 40, h.y - k * 70); }
   g.globalAlpha = 1;
@@ -640,16 +677,16 @@ function frame(now) {
   st.rain = ez(st.rain, prefs.rain ? 1 : 0, 1.2); st.lamp = ez(st.lamp, prefs.lamp ? 1 : 0, 8);
   const m = Wv.st.media || {}, playing = m.status === 'Playing' && !!m.title;
   st.music = ez(st.music, playing ? 1 : 0, 1.5); st.hp = ez(st.hp, playing || Snd.lofiOn() ? 1 : 0, 2.5);
-  st.cat = ez(st.cat, now < st.catUntil ? 1 : 0, 4); st.plantKick *= Math.exp(-dt * 2.5);
+  st.plantKick *= Math.exp(-dt * 2.5);
   // the beat: real audio when there is some, otherwise a gentle made-up one so playing music still nods
   let p = Wv.A.pulse;
   if (playing && Wv.A.level < 0.01) { const ph = (t * 84 / 60) % 1; p = Math.max(p, Math.exp(-ph * 6)); }
   st.pulse = Math.max(playing ? p : 0, Snd.pulse());
-  think(now);
+  heroThink(now);
 
   // the room layer: drawn, then darkened for the time of day except where the lamp lights it
   rg.setTransform(1, 0, 0, 1, 0, 0); rg.clearRect(0, 0, room.width, room.height); view(rg);
-  drawRoomBack(rg, t); drawDesk(rg); drawBooks(rg); drawLamp(rg); drawCat(rg, t); drawMug(rg); drawRadio(rg, t); drawPlant(rg, t); drawNotebook(rg); drawPerson(rg, t, dt);
+  drawRoomBack(rg, t); drawDesk(rg); drawBooks(rg); drawLamp(rg); drawNotebook(rg); drawMug(rg); drawRadio(rg, t); drawPlant(rg, t); drawHero(rg, t, dt);
   const [bx, by] = bulb(), dark = clamp((1 - T.amb) * 0.68 + st.rain * 0.1), L = st.lamp * (1 + st.music * Wv.A.bass * 0.15);
   rg.globalCompositeOperation = 'source-atop';
   let gr = rg.createRadialGradient(bx + 120, by + 120, 0, bx + 120, by + 120, 1000);
@@ -678,15 +715,17 @@ const inBox = (x, y, x0, y0, x1, y1) => x >= x0 && x <= x1 && y >= y0 && y <= y1
 cv.addEventListener('pointerdown', (e) => {
   armSound();
   const [x, y] = toV(e.clientX, e.clientY), L = wallLayout();
-  if (inBox(x, y, 430, 560, 620, 662)) { // the cat
-    st.catUntil = performance.now() + 4500; Snd.purr();
-    for (let i = 0; i < 3; i++) st.hearts.push({ x: 480 + i * 12, y: 580, vx: Math.random() - 0.5, life: -i * 0.25 });
+  if (inBox(x, y, HX - 140, HY - 330, HX + 180, HY + 14)) { // the cat
+    const asleep = hero.act === 'sleep';
+    if (asleep) heroDo('yawn', 2.4); else { hero.happyUntil = performance.now() + 2600; if (hero.act === 'groom') heroDo('sit', 6); }
+    Snd.purr();
+    const hy = asleep ? HY - 90 : HY - 250;
+    for (let i = 0; i < 3; i++) st.hearts.push({ x: HX - 12 + i * 12, y: hy, vx: Math.random() - 0.5, life: -i * 0.25 });
   } else if (inBox(x, y, 240, 420, 470, 660)) { prefs.lamp = !prefs.lamp; save(); Snd.click(); }
   else if (inBox(x, y, 1000, 570, 1092, 650)) { st.mugT = performance.now(); toast('☕ 換了一杯熱的'); }
   else if (inBox(x, y, 1100, 460, 1330, 650)) toggleSound('lofi');
   else if (inBox(x, y, 1390, 500, 1490, 650)) st.plantKick = 1;
   else if (Math.hypot(x - L.clock[0], y - L.clock[1]) < L.clock[2] + 10) cycleTod();
-  else if (inBox(x, y, 660, 380, 940, 900)) doAct('stretch', 3);
   else if (inBox(x, y, GX0, GY0, GX1, GY1)) toggleSound('rain');
 });
 
@@ -714,7 +753,7 @@ renderChips();
 /* ---------- pomodoro ---------- */
 const PRESETS = [[25, 5], [50, 10], [15, 3]];
 const pLeft = () => (prefs.run ? Math.max(0, (prefs.end - Date.now()) / 1000) : prefs.left);
-function pStart() { armSound(); Snd.init(); prefs.end = Date.now() + prefs.left * 1000; prefs.run = true; save(); if (prefs.mode === 'focus') doAct('write', 10); }
+function pStart() { armSound(); Snd.init(); prefs.end = Date.now() + prefs.left * 1000; prefs.run = true; save(); }
 function pPause() { prefs.left = pLeft(); prefs.run = false; save(); }
 function pToggle() { prefs.run ? pPause() : pStart(); pRender(); }
 $('pGo').addEventListener('click', pToggle);
@@ -726,7 +765,7 @@ $('pSet').addEventListener('click', () => {
 function pTick() {
   if (prefs.run && pLeft() <= 0) {
     Snd.chime();
-    if (prefs.mode === 'focus') { prefs.done++; prefs.mode = 'break'; prefs.left = prefs.brk * 60; prefs.run = false; pStart(); doAct('stretch', 3.5); toast(`專注完成 🎉 休息 ${prefs.brk} 分鐘`); }
+    if (prefs.mode === 'focus') { prefs.done++; prefs.mode = 'break'; prefs.left = prefs.brk * 60; prefs.run = false; pStart(); heroDo('yawn', 2.4); hero.happyUntil = performance.now() + 3000; toast(`專注完成 🎉 休息 ${prefs.brk} 分鐘`); }
     else { prefs.mode = 'focus'; prefs.left = prefs.focus * 60; prefs.run = false; toast('休息結束，準備好就按開始'); }
     save();
   }
