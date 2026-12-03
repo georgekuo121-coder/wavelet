@@ -54,7 +54,11 @@
   }
 
   /* ---------- login screen ---------- */
+  // Study mode works without Spotify, so while it is on screen the login waits (gate() brings it back).
+  let loginMsg = null;
   function showLogin(msg) {
+    loginMsg = msg || '';
+    if (window.WvNoLogin && window.WvNoLogin()) return;
     let el = document.getElementById('soloLogin');
     if (!el) {
       el = document.createElement('div'); el.id = 'soloLogin';
@@ -66,10 +70,13 @@
       <div style="opacity:.75;font-size:15px">在這台 iPad 的 Spotify 播歌，這裡就會顯示封面、同步歌詞和視覺化，不需要開電腦。</div>
       ${msg ? `<div style="color:#ff9b9b;margin-top:12px;font-size:14px">${msg.replace(/[<>&]/g, '')}</div>` : ''}
       <button id="soloGo" style="margin-top:22px;border:0;border-radius:24px;padding:14px 28px;font:700 16px inherit;font-family:inherit;background:#1ed760;color:#000">登入 Spotify</button>
+      <div><button id="soloStudy" style="margin-top:12px;border:0;border-radius:24px;padding:11px 22px;font:600 14px inherit;font-family:inherit;background:rgba(255,255,255,.14);color:#fff">先不登入，用讀書模式</button></div>
       <div style="opacity:.5;font-size:12px;margin-top:14px">只會讀取播放狀態，並在你按畫面上的按鈕時控制播放。登入資料只存在這台 iPad。</div></div>`;
     el.querySelector('#soloGo').onclick = login;
+    el.querySelector('#soloStudy').onclick = () => { el.remove(); dispatchEvent(new Event('wv-study')); };
   }
-  const hideLogin = () => { const el = document.getElementById('soloLogin'); if (el) el.remove(); };
+  const hideLogin = () => { loginMsg = null; const el = document.getElementById('soloLogin'); if (el) el.remove(); };
+  const gate = () => { if (loginMsg != null && !document.getElementById('soloLogin')) showLogin(loginMsg); };
 
   /* ---------- lyrics (same matching rules as the PC app) ---------- */
   function parseLRC(txt) {
@@ -157,6 +164,6 @@
       try { await api(path, { method }); setTimeout(poll, 350); }
       catch (e) { IN.status(e.status === 403 ? '控制播放需要 Spotify Premium，請在 Spotify App 裡操作' : '沒辦法控制 Spotify：' + e.message, true); setTimeout(() => IN.status('', false), 3500); }
     },
-    logout,
+    logout, gate,
   };
 })();

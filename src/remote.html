@@ -76,7 +76,7 @@
   body.sp #snd { display: none; }
   #frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; display: none; background: transparent; z-index: 2; }
   body.pc #frame { display: block; } body.pc #vinyl, body.pc #big, body.pc canvas#fx { display: none !important; }
-  #styleBtn { display: none; } body.pc #styleBtn { display: block; }
+  #styleBtn { display: none; } body.pc #styleBtn { display: block; } body.nostyle #styleBtn { display: none !important; }
   #syncLayer { position: fixed; inset: 0; z-index: 15; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.35); }
   #syncLayer.on { display: flex; }
   #syncLayer .box { max-width: 560px; margin: 0 24px; padding: 26px 28px; border-radius: 22px; text-align: center; background: rgba(20,20,24,.85); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
@@ -595,12 +595,17 @@ const VIEWS = [
   ['stage', '歌詞舞台', '跟電腦一樣的逐字歌詞，14 種', 'stage.html'],
   ['viz', '視覺化', '跟電腦一樣的視覺化小工具', 'widget.html'],
   ['full', '全螢幕播放器', '模糊封面背景和漣漪', 'fullscreen.html'],
+  ['study', '讀書', '讀書小房間、番茄鐘、雨聲和 Lofi，沒放音樂也能用', 'study.html'],
 ];
 let view = 'vinyl', menuKind = '';
+window.WvNoLogin = () => view === 'study';
+addEventListener('wv-study', () => setView('study'));
 function setView(v) {
   const V = VIEWS.find((x) => x[0] === v) || VIEWS[0]; view = V[0];
   document.body.classList.toggle('lyrics', view === 'lyrics');
   document.body.classList.toggle('pc', !!V[3]);
+  document.body.classList.toggle('nostyle', view === 'study');
+  if (SOLO && SOLO.gate) SOLO.gate();
   const fr = $('frame'), src = V[3] ? (SOLO ? 'app/' : '/app/') + V[3] : 'about:blank';
   if (fr.getAttribute('src') !== src) { Hub.subs = []; fr.setAttribute('src', src); }
   $('viewBtn').textContent = '畫面：' + V[1];

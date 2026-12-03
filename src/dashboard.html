@@ -57,7 +57,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 let S = null, page = 'vis', audioStatus = null, nativeOk = true;
 const PAGES = [
-  ['小工具', [['vis', '視覺化'], ['stage', '逐字歌詞舞台'], ['clock', '桌面時鐘'], ['lyrics', '歌詞'], ['full', '全螢幕']]],
+  ['小工具', [['vis', '視覺化'], ['stage', '逐字歌詞舞台'], ['clock', '桌面時鐘'], ['lyrics', '歌詞'], ['full', '全螢幕'], ['study', '讀書模式']]],
   ['PRO', [['wall', '動態桌布'], ['glow', '螢幕光暈'], ['fluid', '流體'], ['cards', '桌面卡片'], ['trail', '游標拖尾'], ['mood', '心情同步'], ['profiles', '設定檔']]],
   ['系統', [['audio', '音訊'], ['spotify', '連接 Spotify'], ['remote', 'iPad 畫面'], ['system', '系統']]],
 ];
@@ -161,6 +161,10 @@ const RENDER = {
     return [card('歌詞', toggle('顯示同步歌詞', 'lyrics.enabled'), chips('樣式', 'lyrics.style', ['Line', 'Fade', 'Stack', 'Rise', 'Pop', 'Karaoke', 'Scatter']),
       range('字體大小（小工具）', 'lyrics.size', 10, 36, 1, 'px'), range('字體大小（全螢幕）', 'lyrics.fullSize', 16, 72, 1, 'px'), range('不透明度', 'lyrics.opacity', 0.2, 1), range('時間微調', 'lyrics.offset', -3, 3, 0.1, ' 秒'),
       html('<div class="note">Line、Fade 為免費樣式；Stack、Rise、Pop、Karaoke、Scatter 對應 Pro。歌詞從 lrclib.net 依「歌名 + 歌手」查詢，只有這兩個欄位會送出。</div>'))];
+  },
+  study() {
+    return [card('讀書模式', row('開啟', btn('打開讀書模式 (Ctrl+Alt+S)', () => api.cmd('study'), 'pri')),
+      html('<div class="note">沒放音樂：窗外會依時間變白天、黃昏、夜晚，可以開雨聲、白噪音或內建的 Lofi 節拍（全部即時合成，不用下載）。<br>有放音樂：主角戴上耳機跟著點頭，燈串和收音機跟著節奏，牆上的畫變成專輯封面，上方顯示歌詞。<br>番茄鐘 25/5、50/10、15/3 可切換。點貓、檯燈、杯子、收音機、窗戶、時鐘、植物都有反應。<br><kbd>Space</kbd> 番茄鐘 · <kbd>F</kbd> 全螢幕 · <kbd>R</kbd> 雨 · <kbd>L</kbd> 檯燈 · <kbd>M</kbd> 播放/暫停</div>'))];
   },
   full() {
     return [card('全螢幕播放', select('視覺化', 'full.style', Viz.ALL), select('配色', 'full.colors', [['album', '專輯封面配色'], ...Object.keys(Wv.THEMES)]),
@@ -281,7 +285,7 @@ function nav() {
     items.forEach(([k, t]) => { const a = document.createElement('a'); a.textContent = t; a.className = k === page ? 'on' : ''; a.onclick = () => { page = k; render(); }; $('#nav').appendChild(a); });
   });
 }
-const TITLES = { stage: ['逐字歌詞舞台', `${Stage.STYLES.length} 種樣式，每個字在被唱到時亮起`], vis: ['視覺化', `${Viz.ALL.length} 種風格，一鍵切換`], clock: ['桌面時鐘', '同一張桌布上的第二個小工具'], lyrics: ['歌詞', '跟著時間顯示正在播放的歌詞'], full: ['全螢幕', '整個螢幕就是播放器'], wall: ['動態桌布', '讓整個桌面跟著音樂動'], glow: ['螢幕光暈', '邊緣光線與工作列頻譜'], fluid: ['流體', '音樂和滑鼠都能攪動'], cards: ['桌面卡片', '正在播放、統計、月曆、天氣、系統監控'], trail: ['游標拖尾', '跟著節奏的滑鼠軌跡'], mood: ['心情同步', '顏色跟著封面走'], profiles: ['設定檔', '工作、遊戲、晚上各一套'], audio: ['音訊', '聽你的喇叭，不是你的房間'], spotify: ['連接 Spotify', '讓黑膠唱片卡片顯示接下來要播的歌'], remote: ['iPad 畫面', '把正在播放的歌放到 iPad 上'], system: ['系統', ''] };
+const TITLES = { stage: ['逐字歌詞舞台', `${Stage.STYLES.length} 種樣式，每個字在被唱到時亮起`], vis: ['視覺化', `${Viz.ALL.length} 種風格，一鍵切換`], clock: ['桌面時鐘', '同一張桌布上的第二個小工具'], lyrics: ['歌詞', '跟著時間顯示正在播放的歌詞'], full: ['全螢幕', '整個螢幕就是播放器'], study: ['讀書模式', '一個陪你讀書的小房間，有沒有放音樂都可以'], wall: ['動態桌布', '讓整個桌面跟著音樂動'], glow: ['螢幕光暈', '邊緣光線與工作列頻譜'], fluid: ['流體', '音樂和滑鼠都能攪動'], cards: ['桌面卡片', '正在播放、統計、月曆、天氣、系統監控'], trail: ['游標拖尾', '跟著節奏的滑鼠軌跡'], mood: ['心情同步', '顏色跟著封面走'], profiles: ['設定檔', '工作、遊戲、晚上各一套'], audio: ['音訊', '聽你的喇叭，不是你的房間'], spotify: ['連接 Spotify', '讓黑膠唱片卡片顯示接下來要播的歌'], remote: ['iPad 畫面', '把正在播放的歌放到 iPad 上'], system: ['系統', ''] };
 function render() {
   nav();
   const m = $('#main'); m.innerHTML = `<h2>${TITLES[page][0]}</h2><div class="sub">${TITLES[page][1]}</div>`;

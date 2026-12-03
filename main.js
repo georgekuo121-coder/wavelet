@@ -279,6 +279,17 @@ function toggleFullscreen() {
   w.on('closed', () => wins.delete('full'));
   wins.set('full', w);
 }
+function openStudy() {
+  const cur = wins.get('study');
+  if (cur && !cur.isDestroyed()) { if (cur.isMinimized()) cur.restore(); cur.show(); cur.focus(); return; }
+  const w = new BrowserWindow({
+    width: 1280, height: 760, minWidth: 640, minHeight: 420, backgroundColor: '#120e14', title: 'Wavelet 讀書', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false, contextIsolation: true },
+  });
+  load(w, 'study.html', {});
+  w.on('closed', () => wins.delete('study'));
+  wins.set('study', w);
+}
 function setEdit(on) { editMode = on; syncAll(); broadcast('edit', editMode); }
 
 /* ------------------------------------------------------------------ cursor feed */
@@ -582,7 +593,7 @@ function rmStop() {
   if (rmPcm.size) { rmPcm.clear(); rmPcmSync(); }
   if (rmServer) { try { rmServer.close(); } catch {} rmServer = null; }
 }
-const RM_FILES = ['web-api.js', 'common.js', 'viz.js', 'lyrics.js', 'stage.js', 'widget.html', 'stage.html', 'fullscreen.html'];
+const RM_FILES = ['web-api.js', 'common.js', 'viz.js', 'lyrics.js', 'stage.js', 'widget.html', 'stage.html', 'fullscreen.html', 'study.html'];
 // Answer mDNS queries for "wavelet.local" so the iPad link keeps working when the PC's IP changes.
 // One responder per LAN address: on a PC with several adapters (Ethernet, Bluetooth, virtual ones) the
 // library's default would send answers out of whichever adapter Windows prefers, not the Wi-Fi the iPad is on.
@@ -861,6 +872,7 @@ ipcMain.handle('app:cmd', async (e, cmd, arg) => {
     case 'dashboard': openDashboard(); return true;
     case 'nudge': nudge(+arg || 0); return S.lyrics.songOffset;
     case 'fullscreen': toggleFullscreen(); return true;
+    case 'study': openStudy(); return true;
     case 'edit': setEdit(arg == null ? !editMode : !!arg); return editMode;
     case 'hide-all': hiddenAll = !hiddenAll; syncAll(); return hiddenAll;
     case 'resize': {
@@ -934,6 +946,7 @@ function buildTrayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '開啟控制台', click: openDashboard },
     { label: '全螢幕播放 (Ctrl+Alt+F)', click: toggleFullscreen },
+    { label: '讀書模式 (Ctrl+Alt+S)', click: openStudy },
     { label: hiddenAll ? '顯示小工具 (Ctrl+Alt+M)' : '隱藏小工具 (Ctrl+Alt+M)', click: () => { hiddenAll = !hiddenAll; syncAll(); } },
     { label: editMode ? '完成排版' : '移動 / 調整小工具 (Ctrl+Alt+E)', click: () => setEdit(!editMode) },
     { type: 'separator' },
@@ -952,6 +965,7 @@ app.whenReady().then(() => {
   globalShortcut.register('Control+Alt+F', toggleFullscreen);
   globalShortcut.register('Control+Alt+E', () => setEdit(!editMode));
   const reg = (acc, fn) => { try { globalShortcut.register(acc, fn); } catch (e) { console.error('shortcut', acc, e.message); } };
+  reg('Control+Alt+S', openStudy);
   reg('Control+Alt+L', () => { S.stage.enabled = !S.stage.enabled; save(); syncAll(); broadcast('settings', S); });
   reg('Control+Alt+[', () => nudge(-0.25));
   reg('Control+Alt+]', () => nudge(0.25));
